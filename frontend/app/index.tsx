@@ -16,9 +16,18 @@ import Animated, {
   withRepeat,
   withSequence,
   withTiming,
-  FadeIn,
-  FadeOut,
+  Easing,
 } from 'react-native-reanimated';
+import Svg, { 
+  Rect, 
+  Line, 
+  Text as SvgText, 
+  Circle,
+  Defs,
+  LinearGradient,
+  Stop,
+  G,
+} from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../src/constants/theme';
 import { BrassFrame } from '../src/components/BrassFrame';
@@ -31,7 +40,7 @@ import { useAudio } from '../src/hooks/useAudio';
 import { useSessionLog } from '../src/hooks/useSessionLog';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const VIEWPORT_HEIGHT = SCREEN_HEIGHT * 0.45;
+const VIEWPORT_HEIGHT = SCREEN_HEIGHT * 0.42;
 
 export default function InvestigationScreen() {
   const router = useRouter();
@@ -39,18 +48,9 @@ export default function InvestigationScreen() {
   const [entityDetected, setEntityDetected] = useState(false);
   const [sessionTime, setSessionTime] = useState(0);
 
-  // Sensor data
   const sensorData = useSensors(sessionActive);
-
-  // Spirit Box audio
   const spiritBox = useAudio();
-
-  // Session logging
   const sessionLog = useSessionLog();
-
-  // Animated values
-  const headerGlow = useSharedValue(0.5);
-  const steamOpacity = useSharedValue(0.1);
 
   // Session timer
   useEffect(() => {
@@ -72,29 +72,16 @@ export default function InvestigationScreen() {
     }
   }, [entityDetected]);
 
-  // Background animations
+  // Log spirit box responses
   useEffect(() => {
-    headerGlow.value = withRepeat(
-      withSequence(
-        withTiming(0.8, { duration: 2000 }),
-        withTiming(0.5, { duration: 2000 })
-      ),
-      -1,
-      true
-    );
-    steamOpacity.value = withRepeat(
-      withSequence(
-        withTiming(0.2, { duration: 3000 }),
-        withTiming(0.05, { duration: 3000 })
-      ),
-      -1,
-      true
-    );
-  }, []);
-
-  const headerStyle = useAnimatedStyle(() => ({
-    shadowOpacity: headerGlow.value,
-  }));
+    if (spiritBox.currentPhrase && sessionActive) {
+      sessionLog.logSpiritResponse(
+        spiritBox.currentPhrase,
+        spiritBox.tier,
+        spiritBox.frequency
+      );
+    }
+  }, [spiritBox.currentPhrase, sessionActive]);
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -104,11 +91,9 @@ export default function InvestigationScreen() {
 
   const handleToggleSession = async () => {
     if (!sessionActive) {
-      // Start new session
       setSessionTime(0);
       sessionLog.startSession();
     } else {
-      // End session
       await sessionLog.endSession();
     }
     setSessionActive(!sessionActive);
@@ -121,237 +106,277 @@ export default function InvestigationScreen() {
     }
   }, [sessionActive, sensorData.anomalyScore]);
 
-  // Log spirit box responses
-  useEffect(() => {
-    if (spiritBox.currentPhrase && sessionActive) {
-      sessionLog.logSpiritResponse(
-        spiritBox.currentPhrase,
-        spiritBox.tier,
-        spiritBox.frequency
-      );
-    }
-  }, [spiritBox.currentPhrase, sessionActive]);
-
-  // Log sensor anomalies periodically
-  useEffect(() => {
-    if (sessionActive && sensorData.anomalyScore > 30) {
-      sessionLog.logSensorAnomaly(sensorData.anomalyScore, sensorData.emfLevel);
-    }
-  }, [sessionActive, Math.floor(sensorData.anomalyScore / 10)]);
-
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <Animated.View style={[styles.header, headerStyle]}>
-        <BrassFrame style={styles.headerFrame}>
-          <View style={styles.headerContent}>
-            <TouchableOpacity onPress={() => router.push('/history')} style={styles.historyBtn}>
-              <Ionicons name="time-outline" size={22} color={COLORS.textSecondary} />
+    <View style={styles.container}>
+      {/* Leather texture background */}
+      <View style={styles.leatherBackground}>
+        <View style={styles.leatherStitch} />
+      </View>
+
+      <SafeAreaView style={styles.safeArea}>
+        {/* Main brass equipment body */}
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Header nameplate */}
+          <View style={styles.nameplateContainer}>
+            <TouchableOpacity onPress={() => router.push('/history')} style={styles.archiveButton}>
+              <Ionicons name="folder-outline" size={18} color={COLORS.brassShadow} />
             </TouchableOpacity>
-            <View style={styles.headerLeft}>
-              <Text style={styles.brandText}>AETHERLOCK</Text>
-              <Text style={styles.modelText}>Model VII • Serial #4781</Text>
+            
+            <View style={styles.nameplate}>
+              <View style={styles.nameplateInner}>
+                <Text style={styles.brandName}>AETHERLOCK</Text>
+                <View style={styles.modelRow}>
+                  <Text style={styles.modelText}>AETHERIC DETECTION APPARATUS</Text>
+                </View>
+                <Text style={styles.serialText}>MODEL VII • SERIAL No. 4781 • PATENT PENDING</Text>
+              </View>
+              {/* Nameplate screws */}
+              <View style={[styles.nameplateScrew, styles.screwTL]} />
+              <View style={[styles.nameplateScrew, styles.screwTR]} />
+              <View style={[styles.nameplateScrew, styles.screwBL]} />
+              <View style={[styles.nameplateScrew, styles.screwBR]} />
             </View>
-            <View style={styles.headerRight}>
+
+            {/* Status indicator */}
+            <View style={styles.statusSection}>
               <IndicatorLamp
                 active={sessionActive}
-                color={entityDetected ? COLORS.signalRed : COLORS.signalGreen}
-                pulse={sessionActive}
+                color={entityDetected ? COLORS.bulbRed : COLORS.bulbGreen}
+                pulse={sessionActive && !entityDetected}
                 flicker={entityDetected}
+                size={14}
                 label="STATUS"
               />
             </View>
           </View>
-        </BrassFrame>
-      </Animated.View>
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* AR Viewport */}
-        <BrassFrame variant="viewport" style={styles.viewportFrame}>
-          <ARViewport
-            width={SCREEN_WIDTH - 32}
-            height={VIEWPORT_HEIGHT}
-            anomalyScore={sensorData.anomalyScore}
-            onDetection={handleDetection}
-          />
-        </BrassFrame>
-
-        {/* Sensor Dials Row */}
-        <View style={styles.dialsContainer}>
-          <BrassFrame style={styles.dialsFrame}>
-            <View style={styles.dialsRow}>
-              <AnalogDial
-                value={sensorData.emfLevel}
-                label="AETHER DENSITY"
-                size={80}
-                glowColor={COLORS.signalAmber}
-                jitter={sensorData.emfLevel > 50}
-              />
-              <AnalogDial
-                value={sensorData.gyroscope.rotation * 20}
-                label="RESONANCE"
-                size={80}
-                glowColor={COLORS.signalGreen}
-                jitter={sensorData.gyroscope.rotation > 2}
-              />
-              <AnalogDial
-                value={sensorData.accelerometer.vibration}
-                label="VIBRATION"
-                size={80}
-                glowColor={COLORS.signalBlue}
-                jitter={sensorData.accelerometer.vibration > 30}
-              />
+          {/* Main viewport - the viewing glass */}
+          <View style={styles.viewportSection}>
+            <View style={styles.viewportOuter}>
+              <View style={styles.viewportBezel}>
+                {/* Viewport label */}
+                <View style={styles.viewportLabel}>
+                  <Text style={styles.viewportLabelText}>AETHER FRAME VIEWPORT</Text>
+                </View>
+                
+                <ARViewport
+                  width={SCREEN_WIDTH - 48}
+                  height={VIEWPORT_HEIGHT}
+                  anomalyScore={sensorData.anomalyScore}
+                  onDetection={handleDetection}
+                />
+                
+                {/* Corner brackets */}
+                <View style={[styles.cornerBracket, styles.cornerTL]}>
+                  <View style={styles.bracketH} />
+                  <View style={styles.bracketV} />
+                </View>
+                <View style={[styles.cornerBracket, styles.cornerTR]}>
+                  <View style={[styles.bracketH, { right: 0 }]} />
+                  <View style={[styles.bracketV, { right: 0 }]} />
+                </View>
+                <View style={[styles.cornerBracket, styles.cornerBL]}>
+                  <View style={[styles.bracketH, { bottom: 0 }]} />
+                  <View style={[styles.bracketV, { bottom: 0 }]} />
+                </View>
+                <View style={[styles.cornerBracket, styles.cornerBR]}>
+                  <View style={[styles.bracketH, { bottom: 0, right: 0 }]} />
+                  <View style={[styles.bracketV, { bottom: 0, right: 0 }]} />
+                </View>
+              </View>
+              {/* Decorative bolts */}
+              <View style={[styles.viewportBolt, { top: -6, left: 20 }]} />
+              <View style={[styles.viewportBolt, { top: -6, right: 20 }]} />
+              <View style={[styles.viewportBolt, { bottom: -6, left: 20 }]} />
+              <View style={[styles.viewportBolt, { bottom: -6, right: 20 }]} />
             </View>
+          </View>
 
-            {/* Indicator lamps */}
-            <View style={styles.lampsRow}>
-              <IndicatorLamp
-                active={sensorData.emfLevel > 40}
-                color={COLORS.signalAmber}
-                label="EMF"
-                size={12}
-              />
-              <IndicatorLamp
-                active={sensorData.gyroscope.rotation > 1}
-                color={COLORS.signalGreen}
-                label="MOTION"
-                size={12}
-              />
-              <IndicatorLamp
-                active={sensorData.accelerometer.vibration > 20}
-                color={COLORS.signalBlue}
-                label="TREMOR"
-                size={12}
-              />
-              <IndicatorLamp
-                active={sensorData.barometer.delta > 0.5}
-                color={COLORS.signalRed}
-                label="PRESSURE"
-                size={12}
-              />
-            </View>
-
-            {/* Anomaly score bar */}
-            <View style={styles.anomalyContainer}>
-              <Text style={styles.anomalyLabel}>ANOMALY PROBABILITY</Text>
-              <View style={styles.anomalyBar}>
-                <Animated.View
-                  style={[
-                    styles.anomalyFill,
-                    {
-                      width: `${sensorData.anomalyScore}%`,
-                      backgroundColor:
-                        sensorData.anomalyScore > 70
-                          ? COLORS.signalRed
-                          : sensorData.anomalyScore > 40
-                          ? COLORS.signalAmber
-                          : COLORS.signalGreen,
-                    },
-                  ]}
+          {/* Instrument panel with dials */}
+          <View style={styles.instrumentPanel}>
+            <View style={styles.panelSurface}>
+              {/* Panel label */}
+              <View style={styles.panelLabel}>
+                <Text style={styles.panelLabelText}>SENSOR ARRAY</Text>
+              </View>
+              
+              {/* Dials row */}
+              <View style={styles.dialsRow}>
+                <AnalogDial
+                  value={sensorData.emfLevel}
+                  label="AETHER DENSITY"
+                  size={90}
+                  dangerZone={60}
+                  jitter={sensorData.emfLevel > 50}
+                />
+                <AnalogDial
+                  value={Math.min(100, sensorData.gyroscope.rotation * 20)}
+                  label="RESONANCE"
+                  size={90}
+                  dangerZone={70}
+                  jitter={sensorData.gyroscope.rotation > 2}
+                />
+                <AnalogDial
+                  value={Math.min(100, sensorData.accelerometer.vibration)}
+                  label="VIBRATION"
+                  size={90}
+                  dangerZone={50}
+                  jitter={sensorData.accelerometer.vibration > 30}
                 />
               </View>
-              <Text style={styles.anomalyValue}>{Math.round(sensorData.anomalyScore)}%</Text>
+
+              {/* Indicator lamps row */}
+              <View style={styles.lampsRow}>
+                <IndicatorLamp
+                  active={sensorData.emfLevel > 40}
+                  color={COLORS.bulbAmber}
+                  label="EMF"
+                  size={12}
+                />
+                <IndicatorLamp
+                  active={sensorData.gyroscope.rotation > 1}
+                  color={COLORS.bulbGreen}
+                  label="MOTION"
+                  size={12}
+                />
+                <IndicatorLamp
+                  active={sensorData.accelerometer.vibration > 20}
+                  color={COLORS.nixieOrange}
+                  label="TREMOR"
+                  size={12}
+                />
+                <IndicatorLamp
+                  active={sensorData.barometer.delta > 0.5}
+                  color={COLORS.bulbRed}
+                  label="PRESSURE"
+                  size={12}
+                />
+              </View>
+
+              {/* Anomaly meter */}
+              <View style={styles.anomalyMeter}>
+                <Text style={styles.anomalyLabel}>ANOMALY PROBABILITY</Text>
+                <View style={styles.meterTrack}>
+                  <View style={styles.meterMarkings}>
+                    {[0, 25, 50, 75, 100].map((mark) => (
+                      <View key={mark} style={styles.meterMark}>
+                        <View style={styles.markLine} />
+                        <Text style={styles.markText}>{mark}</Text>
+                      </View>
+                    ))}
+                  </View>
+                  <View style={styles.meterBar}>
+                    <Animated.View
+                      style={[
+                        styles.meterFill,
+                        {
+                          width: `${sensorData.anomalyScore}%`,
+                          backgroundColor:
+                            sensorData.anomalyScore > 70
+                              ? COLORS.bulbRed
+                              : sensorData.anomalyScore > 40
+                              ? COLORS.bulbAmber
+                              : COLORS.bulbGreen,
+                        },
+                      ]}
+                    />
+                  </View>
+                </View>
+                <Text style={styles.anomalyValue}>{Math.round(sensorData.anomalyScore)}%</Text>
+              </View>
+
+              {/* Panel rivets */}
+              <View style={[styles.panelRivet, { top: 8, left: 8 }]} />
+              <View style={[styles.panelRivet, { top: 8, right: 8 }]} />
+              <View style={[styles.panelRivet, { bottom: 8, left: 8 }]} />
+              <View style={[styles.panelRivet, { bottom: 8, right: 8 }]} />
             </View>
-          </BrassFrame>
-        </View>
-
-        {/* Spirit Box Panel */}
-        <SpiritBoxPanel
-          state={spiritBox}
-          onToggle={spiritBox.toggleActive}
-          onAsk={() => spiritBox.askQuestion(sensorData.anomalyScore)}
-          onFrequencyChange={spiritBox.setFrequency}
-          onGainChange={spiritBox.setGain}
-        />
-
-        {/* Session Controls */}
-        <BrassFrame style={styles.controlsFrame}>
-          <View style={styles.controlsContent}>
-            <View style={styles.sessionInfo}>
-              <Text style={styles.sessionLabel}>SESSION</Text>
-              <Text style={styles.sessionTime}>{formatTime(sessionTime)}</Text>
-            </View>
-
-            <TouchableOpacity
-              style={[
-                styles.mainButton,
-                sessionActive && styles.mainButtonActive,
-              ]}
-              onPress={handleToggleSession}
-            >
-              <Ionicons
-                name={sessionActive ? 'stop' : 'play'}
-                size={24}
-                color={sessionActive ? COLORS.signalRed : COLORS.signalGreen}
-              />
-              <Text style={[styles.mainButtonText, sessionActive && styles.mainButtonTextActive]}>
-                {sessionActive ? 'END SESSION' : 'BEGIN INVESTIGATION'}
-              </Text>
-            </TouchableOpacity>
           </View>
-        </BrassFrame>
 
-        {/* Footer */}
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>
-            "Tune the unseen. Observe the impossible."
-          </Text>
-          <Text style={styles.footerSubtext}>AETHERLOCK INSTRUMENTS • EST. 1887</Text>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
+          {/* Spirit Box module */}
+          <SpiritBoxPanel
+            state={spiritBox}
+            onToggle={spiritBox.toggleActive}
+            onAsk={() => spiritBox.askQuestion(sensorData.anomalyScore)}
+            onFrequencyChange={spiritBox.setFrequency}
+            onGainChange={spiritBox.setGain}
+          />
+
+          {/* Control section */}
+          <View style={styles.controlSection}>
+            <View style={styles.controlPanel}>
+              {/* Session timer display */}
+              <View style={styles.timerDisplay}>
+                <Text style={styles.timerLabel}>SESSION</Text>
+                <View style={styles.nixieDisplay}>
+                  <Text style={styles.nixieText}>{formatTime(sessionTime)}</Text>
+                </View>
+              </View>
+
+              {/* Main power switch */}
+              <TouchableOpacity
+                style={[
+                  styles.powerSwitch,
+                  sessionActive && styles.powerSwitchActive,
+                ]}
+                onPress={handleToggleSession}
+              >
+                <View style={styles.switchLever}>
+                  <View style={[
+                    styles.leverKnob,
+                    sessionActive && styles.leverKnobActive
+                  ]} />
+                </View>
+                <Text style={styles.switchLabel}>
+                  {sessionActive ? 'DISENGAGE' : 'ENGAGE'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Footer manufacturer plate */}
+          <View style={styles.footerPlate}>
+            <Text style={styles.footerText}>
+              "Tune the unseen. Observe the impossible."
+            </Text>
+            <View style={styles.footerDivider} />
+            <Text style={styles.manufacturerText}>
+              AETHERLOCK INSTRUMENTS LTD. • LONDON • EST. 1887
+            </Text>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.backgroundDark,
+    backgroundColor: COLORS.backgroundDeep,
   },
-  header: {
-    paddingHorizontal: 8,
-    paddingTop: 4,
-    shadowColor: COLORS.amber,
-    shadowOffset: { width: 0, height: 0 },
-    shadowRadius: 20,
-    elevation: 10,
+  leatherBackground: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: COLORS.leather,
+    opacity: 0.15,
   },
-  headerFrame: {
-    padding: 10,
+  leatherStitch: {
+    position: 'absolute',
+    top: 0,
+    left: 8,
+    right: 8,
+    bottom: 0,
+    borderWidth: 2,
+    borderColor: COLORS.leatherDark,
+    borderStyle: 'dashed',
+    opacity: 0.3,
   },
-  headerContent: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  historyBtn: {
-    padding: 6,
-    marginRight: 8,
-  },
-  headerLeft: {
+  safeArea: {
     flex: 1,
-  },
-  headerRight: {
-    alignItems: 'center',
-  },
-  brandText: {
-    color: COLORS.amber,
-    fontSize: 22,
-    fontWeight: 'bold',
-    letterSpacing: 4,
-    textShadowColor: COLORS.amber,
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 10,
-  },
-  modelText: {
-    color: COLORS.textSecondary,
-    fontSize: 9,
-    letterSpacing: 2,
-    marginTop: 2,
   },
   scrollView: {
     flex: 1,
@@ -359,126 +384,446 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: 30,
   },
-  viewportFrame: {
-    margin: 8,
-    marginTop: 10,
+  // Nameplate styles
+  nameplateContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingTop: 8,
   },
-  dialsContainer: {
+  archiveButton: {
+    width: 36,
+    height: 36,
+    backgroundColor: COLORS.brass,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderTopColor: COLORS.brassHighlight,
+    borderLeftColor: COLORS.brassHighlight,
+    borderBottomColor: COLORS.brassShadow,
+    borderRightColor: COLORS.brassShadow,
+    marginRight: 10,
+  },
+  nameplate: {
+    flex: 1,
+    backgroundColor: COLORS.brass,
+    borderRadius: 4,
+    padding: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.5,
+    shadowRadius: 4,
+    elevation: 6,
+  },
+  nameplateInner: {
+    backgroundColor: COLORS.backgroundDeep,
+    borderRadius: 2,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderTopColor: COLORS.brassShadow,
+    borderLeftColor: COLORS.brassShadow,
+    borderBottomColor: COLORS.brassEdge,
+    borderRightColor: COLORS.brassEdge,
+  },
+  brandName: {
+    color: COLORS.brass,
+    fontSize: 20,
+    fontWeight: 'bold',
+    letterSpacing: 4,
+    textAlign: 'center',
+    textShadowColor: COLORS.brassShadow,
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 0,
+  },
+  modelRow: {
+    marginTop: 2,
+  },
+  modelText: {
+    color: COLORS.labelTextDim,
+    fontSize: 7,
+    letterSpacing: 2,
+    textAlign: 'center',
+  },
+  serialText: {
+    color: COLORS.engraving,
+    fontSize: 6,
+    letterSpacing: 1,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  nameplateScrew: {
+    position: 'absolute',
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.brass,
+    borderWidth: 1,
+    borderTopColor: COLORS.brassHighlight,
+    borderLeftColor: COLORS.brassHighlight,
+    borderBottomColor: COLORS.brassShadow,
+    borderRightColor: COLORS.brassShadow,
+  },
+  screwTL: { top: 6, left: 6 },
+  screwTR: { top: 6, right: 6 },
+  screwBL: { bottom: 6, left: 6 },
+  screwBR: { bottom: 6, right: 6 },
+  statusSection: {
+    marginLeft: 10,
+  },
+  // Viewport styles
+  viewportSection: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+  },
+  viewportOuter: {
+    backgroundColor: COLORS.brassShadow,
+    borderRadius: 8,
+    padding: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.6,
+    shadowRadius: 8,
+    elevation: 10,
+  },
+  viewportBezel: {
+    backgroundColor: COLORS.brass,
+    borderRadius: 6,
+    padding: 4,
+    borderWidth: 2,
+    borderTopColor: COLORS.brassHighlight,
+    borderLeftColor: COLORS.brassHighlight,
+    borderBottomColor: COLORS.brassShadow,
+    borderRightColor: COLORS.brassShadow,
+    overflow: 'hidden',
+  },
+  viewportLabel: {
+    position: 'absolute',
+    top: -1,
+    left: '50%',
+    transform: [{ translateX: -60 }],
+    backgroundColor: COLORS.brass,
     paddingHorizontal: 8,
-    marginBottom: 8,
+    paddingVertical: 2,
+    borderRadius: 2,
+    zIndex: 10,
   },
-  dialsFrame: {
-    padding: 12,
+  viewportLabelText: {
+    color: COLORS.backgroundDeep,
+    fontSize: 6,
+    fontWeight: 'bold',
+    letterSpacing: 1,
+  },
+  cornerBracket: {
+    position: 'absolute',
+    width: 20,
+    height: 20,
+  },
+  cornerTL: { top: 8, left: 8 },
+  cornerTR: { top: 8, right: 8 },
+  cornerBL: { bottom: 8, left: 8 },
+  cornerBR: { bottom: 8, right: 8 },
+  bracketH: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 12,
+    height: 2,
+    backgroundColor: COLORS.brassHighlight,
+  },
+  bracketV: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 2,
+    height: 12,
+    backgroundColor: COLORS.brassHighlight,
+  },
+  viewportBolt: {
+    position: 'absolute',
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: COLORS.brass,
+    borderWidth: 1,
+    borderTopColor: COLORS.brassHighlight,
+    borderLeftColor: COLORS.brassHighlight,
+    borderBottomColor: COLORS.brassShadow,
+    borderRightColor: COLORS.brassShadow,
+  },
+  // Instrument panel styles
+  instrumentPanel: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+  },
+  panelSurface: {
+    backgroundColor: COLORS.brass,
+    borderRadius: 6,
+    padding: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.5,
+    shadowRadius: 5,
+    elevation: 8,
+    borderWidth: 2,
+    borderTopColor: COLORS.brassHighlight,
+    borderLeftColor: COLORS.brassHighlight,
+    borderBottomColor: COLORS.brassShadow,
+    borderRightColor: COLORS.brassShadow,
+  },
+  panelLabel: {
+    alignSelf: 'center',
+    backgroundColor: COLORS.backgroundDeep,
+    paddingHorizontal: 16,
+    paddingVertical: 4,
+    borderRadius: 2,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: COLORS.brassShadow,
+  },
+  panelLabelText: {
+    color: COLORS.engraving,
+    fontSize: 8,
+    fontWeight: 'bold',
+    letterSpacing: 2,
   },
   dialsRow: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    alignItems: 'center',
+    paddingVertical: 8,
+    backgroundColor: COLORS.backgroundDark,
+    borderRadius: 4,
+    marginHorizontal: 4,
+    borderWidth: 2,
+    borderTopColor: COLORS.brassShadow,
+    borderLeftColor: COLORS.brassShadow,
+    borderBottomColor: COLORS.brassEdge,
+    borderRightColor: COLORS.brassEdge,
   },
   lampsRow: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.oxidized,
+    paddingVertical: 12,
+    marginTop: 8,
+    backgroundColor: COLORS.backgroundDark,
+    borderRadius: 4,
+    marginHorizontal: 4,
+    borderWidth: 2,
+    borderTopColor: COLORS.brassShadow,
+    borderLeftColor: COLORS.brassShadow,
+    borderBottomColor: COLORS.brassEdge,
+    borderRightColor: COLORS.brassEdge,
   },
-  anomalyContainer: {
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.oxidized,
+  anomalyMeter: {
+    marginTop: 8,
+    marginHorizontal: 4,
+    backgroundColor: COLORS.backgroundDark,
+    borderRadius: 4,
+    padding: 10,
+    borderWidth: 2,
+    borderTopColor: COLORS.brassShadow,
+    borderLeftColor: COLORS.brassShadow,
+    borderBottomColor: COLORS.brassEdge,
+    borderRightColor: COLORS.brassEdge,
   },
   anomalyLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 9,
+    color: COLORS.engraving,
+    fontSize: 8,
     fontWeight: 'bold',
     letterSpacing: 1,
     marginBottom: 6,
   },
-  anomalyBar: {
-    height: 8,
-    backgroundColor: COLORS.backgroundDark,
-    borderRadius: 4,
+  meterTrack: {
+    position: 'relative',
+  },
+  meterMarkings: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  meterMark: {
+    alignItems: 'center',
+  },
+  markLine: {
+    width: 1,
+    height: 4,
+    backgroundColor: COLORS.labelTextDim,
+  },
+  markText: {
+    color: COLORS.labelTextDim,
+    fontSize: 6,
+    marginTop: 2,
+  },
+  meterBar: {
+    height: 10,
+    backgroundColor: COLORS.backgroundDeep,
+    borderRadius: 2,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: COLORS.oxidized,
+    borderTopColor: 'rgba(0,0,0,0.5)',
+    borderLeftColor: 'rgba(0,0,0,0.3)',
+    borderBottomColor: COLORS.brassEdge,
+    borderRightColor: COLORS.brassEdge,
   },
-  anomalyFill: {
+  meterFill: {
     height: '100%',
-    borderRadius: 4,
+    borderRadius: 1,
+    shadowColor: COLORS.bulbGreen,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 4,
   },
   anomalyValue: {
-    color: COLORS.textPrimary,
-    fontSize: 11,
+    color: COLORS.labelText,
+    fontSize: 12,
     fontWeight: 'bold',
     textAlign: 'right',
     marginTop: 4,
   },
-  controlsFrame: {
-    marginHorizontal: 8,
-    marginTop: 8,
+  panelRivet: {
+    position: 'absolute',
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.brassHighlight,
+    borderWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.3)',
+    borderBottomColor: COLORS.brassShadow,
+  },
+  // Control section styles
+  controlSection: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+  },
+  controlPanel: {
+    backgroundColor: COLORS.brass,
+    borderRadius: 6,
     padding: 12,
-  },
-  controlsContent: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.5,
+    shadowRadius: 5,
+    elevation: 8,
+    borderWidth: 2,
+    borderTopColor: COLORS.brassHighlight,
+    borderLeftColor: COLORS.brassHighlight,
+    borderBottomColor: COLORS.brassShadow,
+    borderRightColor: COLORS.brassShadow,
   },
-  sessionInfo: {
+  timerDisplay: {
     alignItems: 'center',
   },
-  sessionLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 9,
+  timerLabel: {
+    color: COLORS.backgroundDeep,
+    fontSize: 8,
     fontWeight: 'bold',
     letterSpacing: 1,
+    marginBottom: 4,
   },
-  sessionTime: {
-    color: COLORS.amber,
+  nixieDisplay: {
+    backgroundColor: COLORS.backgroundDeep,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 4,
+    borderWidth: 2,
+    borderTopColor: COLORS.brassShadow,
+    borderLeftColor: COLORS.brassShadow,
+    borderBottomColor: COLORS.brassEdge,
+    borderRightColor: COLORS.brassEdge,
+  },
+  nixieText: {
+    color: COLORS.nixieOrange,
     fontSize: 24,
     fontWeight: 'bold',
     fontVariant: ['tabular-nums'],
+    textShadowColor: COLORS.nixieOrange,
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
   },
-  mainButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  powerSwitch: {
     backgroundColor: COLORS.backgroundDark,
-    borderWidth: 2,
-    borderColor: COLORS.bronze,
     borderRadius: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
+    padding: 8,
+    alignItems: 'center',
+    borderWidth: 3,
+    borderColor: COLORS.brassShadow,
+    minWidth: 100,
   },
-  mainButtonActive: {
-    borderColor: COLORS.signalRed,
-    backgroundColor: 'rgba(255, 68, 68, 0.1)',
+  powerSwitchActive: {
+    borderColor: COLORS.bulbRed,
+    backgroundColor: 'rgba(255, 51, 51, 0.1)',
   },
-  mainButtonText: {
-    color: COLORS.signalGreen,
-    fontSize: 12,
+  switchLever: {
+    width: 60,
+    height: 24,
+    backgroundColor: COLORS.iron,
+    borderRadius: 12,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1,
+    borderTopColor: COLORS.ironDark,
+    borderLeftColor: COLORS.ironDark,
+    borderBottomColor: COLORS.steel,
+    borderRightColor: COLORS.steel,
+  },
+  leverKnob: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: COLORS.brass,
+    borderWidth: 1,
+    borderTopColor: COLORS.brassHighlight,
+    borderLeftColor: COLORS.brassHighlight,
+    borderBottomColor: COLORS.brassShadow,
+    borderRightColor: COLORS.brassShadow,
+  },
+  leverKnobActive: {
+    alignSelf: 'flex-end',
+    backgroundColor: COLORS.bulbRed,
+    borderTopColor: '#FF6666',
+    borderBottomColor: '#880000',
+  },
+  switchLabel: {
+    color: COLORS.labelText,
+    fontSize: 9,
     fontWeight: 'bold',
     letterSpacing: 1,
-    marginLeft: 8,
+    marginTop: 6,
   },
-  mainButtonTextActive: {
-    color: COLORS.signalRed,
-  },
-  footer: {
+  // Footer styles
+  footerPlate: {
+    marginHorizontal: 12,
+    marginTop: 16,
     alignItems: 'center',
-    marginTop: 20,
-    paddingHorizontal: 20,
+    paddingVertical: 12,
+    backgroundColor: COLORS.brass,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderTopColor: COLORS.brassHighlight,
+    borderLeftColor: COLORS.brassHighlight,
+    borderBottomColor: COLORS.brassShadow,
+    borderRightColor: COLORS.brassShadow,
   },
   footerText: {
-    color: COLORS.textSecondary,
-    fontSize: 11,
+    color: COLORS.backgroundDeep,
+    fontSize: 10,
     fontStyle: 'italic',
     textAlign: 'center',
   },
-  footerSubtext: {
-    color: COLORS.oxidized,
-    fontSize: 8,
-    letterSpacing: 2,
-    marginTop: 6,
+  footerDivider: {
+    width: 100,
+    height: 1,
+    backgroundColor: COLORS.brassShadow,
+    marginVertical: 6,
+  },
+  manufacturerText: {
+    color: COLORS.brassShadow,
+    fontSize: 7,
+    letterSpacing: 1,
+    textAlign: 'center',
   },
 });
