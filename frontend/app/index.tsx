@@ -326,6 +326,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  historyBtn: {
+    padding: 6,
+    marginRight: 8,
+  },
   headerLeft: {
     flex: 1,
   },
