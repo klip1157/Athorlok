@@ -100,16 +100,42 @@ export default function InvestigationScreen() {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const handleToggleSession = () => {
+  const handleToggleSession = async () => {
     if (!sessionActive) {
+      // Start new session
       setSessionTime(0);
+      sessionLog.startSession();
+    } else {
+      // End session
+      await sessionLog.endSession();
     }
     setSessionActive(!sessionActive);
   };
 
   const handleDetection = useCallback((detected: boolean) => {
     setEntityDetected(detected);
-  }, []);
+    if (detected && sessionActive) {
+      sessionLog.logDetection(1, 'partial', sensorData.anomalyScore);
+    }
+  }, [sessionActive, sensorData.anomalyScore]);
+
+  // Log spirit box responses
+  useEffect(() => {
+    if (spiritBox.currentPhrase && sessionActive) {
+      sessionLog.logSpiritResponse(
+        spiritBox.currentPhrase,
+        spiritBox.tier,
+        spiritBox.frequency
+      );
+    }
+  }, [spiritBox.currentPhrase, sessionActive]);
+
+  // Log sensor anomalies periodically
+  useEffect(() => {
+    if (sessionActive && sensorData.anomalyScore > 30) {
+      sessionLog.logSensorAnomaly(sensorData.anomalyScore, sensorData.emfLevel);
+    }
+  }, [sessionActive, Math.floor(sensorData.anomalyScore / 10)]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -117,6 +143,9 @@ export default function InvestigationScreen() {
       <Animated.View style={[styles.header, headerStyle]}>
         <BrassFrame style={styles.headerFrame}>
           <View style={styles.headerContent}>
+            <TouchableOpacity onPress={() => router.push('/history')} style={styles.historyBtn}>
+              <Ionicons name="time-outline" size={22} color={COLORS.textSecondary} />
+            </TouchableOpacity>
             <View style={styles.headerLeft}>
               <Text style={styles.brandText}>AETHERLOCK</Text>
               <Text style={styles.modelText}>Model VII • Serial #4781</Text>
