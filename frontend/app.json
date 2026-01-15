@@ -1,22 +1,32 @@
 {
   "expo": {
-    "name": "frontend",
-    "slug": "frontend",
+    "name": "AETHERLOCK",
+    "slug": "aetherlock",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "frontend",
-    "userInterfaceStyle": "automatic",
+    "scheme": "aetherlock",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Detect aetheric entities through AR viewport",
+        "NSMicrophoneUsageDescription": "Capture ambient sounds for Spirit Box",
+        "NSMotionUsageDescription": "Detect paranormal vibrations and anomalies"
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#000"
+        "backgroundColor": "#1a0f0a"
       },
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "HIGH_SAMPLING_RATE_SENSORS"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -31,7 +41,25 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#000"
+          "backgroundColor": "#1a0f0a"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow AETHERLOCK to access camera for aetheric detection"
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Allow AETHERLOCK to detect paranormal vibrations"
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Allow AETHERLOCK to capture ambient sounds"
         }
       ]
     ],
