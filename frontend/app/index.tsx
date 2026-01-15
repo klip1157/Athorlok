@@ -9,6 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -27,11 +28,13 @@ import { ARViewport } from '../src/components/ARViewport';
 import { SpiritBoxPanel } from '../src/components/SpiritBoxPanel';
 import { useSensors } from '../src/hooks/useSensors';
 import { useAudio } from '../src/hooks/useAudio';
+import { useSessionLog } from '../src/hooks/useSessionLog';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const VIEWPORT_HEIGHT = SCREEN_HEIGHT * 0.45;
 
 export default function InvestigationScreen() {
+  const router = useRouter();
   const [sessionActive, setSessionActive] = useState(false);
   const [entityDetected, setEntityDetected] = useState(false);
   const [sessionTime, setSessionTime] = useState(0);
@@ -41,6 +44,9 @@ export default function InvestigationScreen() {
 
   // Spirit Box audio
   const spiritBox = useAudio();
+
+  // Session logging
+  const sessionLog = useSessionLog();
 
   // Animated values
   const headerGlow = useSharedValue(0.5);
