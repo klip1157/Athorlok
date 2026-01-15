@@ -19,14 +19,14 @@ import Animated, {
   FadeOut,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS } from './constants/theme';
-import { BrassFrame } from './components/BrassFrame';
-import { AnalogDial } from './components/AnalogDial';
-import { IndicatorLamp } from './components/IndicatorLamp';
-import { ARViewport } from './components/ARViewport';
-import { SpiritBoxPanel } from './components/SpiritBoxPanel';
-import { useSensors } from './hooks/useSensors';
-import { useAudio } from './hooks/useAudio';
+import { COLORS } from '../src/constants/theme';
+import { BrassFrame } from '../src/components/BrassFrame';
+import { AnalogDial } from '../src/components/AnalogDial';
+import { IndicatorLamp } from '../src/components/IndicatorLamp';
+import { ARViewport } from '../src/components/ARViewport';
+import { SpiritBoxPanel } from '../src/components/SpiritBoxPanel';
+import { useSensors } from '../src/hooks/useSensors';
+import { useAudio } from '../src/hooks/useAudio';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const VIEWPORT_HEIGHT = SCREEN_HEIGHT * 0.45;
