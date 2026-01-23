@@ -60,6 +60,13 @@ export function SpiritBoxPanel({
     }
   };
 
+  const formatTime = (seconds: number) => {
+    const remaining = Math.max(0, 90 - seconds);
+    const mins = Math.floor(remaining / 60);
+    const secs = remaining % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
   return (
     <View style={styles.container}>
       {/* Module housing */}
@@ -67,8 +74,26 @@ export function SpiritBoxPanel({
         {/* Top label plate */}
         <View style={styles.moduleLabelPlate}>
           <Text style={styles.moduleLabelText}>SPIRIT BOX MODULE</Text>
-          <Text style={styles.moduleSubLabel}>AUDIO FREQUENCY SCANNER</Text>
+          <Text style={styles.moduleSubLabel}>AUDIO FREQUENCY SCANNER • 90 SEC CYCLE</Text>
         </View>
+
+        {/* Session progress bar when active */}
+        {state.isActive && (
+          <View style={styles.progressSection}>
+            <View style={styles.progressInfo}>
+              <Text style={styles.progressLabel}>SESSION: {formatTime(state.sessionDuration)}</Text>
+              <Text style={styles.progressLabel}>WORDS: {state.wordsSpoken}</Text>
+            </View>
+            <View style={styles.progressBar}>
+              <View 
+                style={[
+                  styles.progressFill, 
+                  { width: `${(state.sessionDuration / 90) * 100}%` }
+                ]} 
+              />
+            </View>
+          </View>
+        )}
 
         {/* Main display area */}
         <View style={styles.displaySection}>
@@ -100,7 +125,7 @@ export function SpiritBoxPanel({
                 </Animated.Text>
               ) : (
                 <Text style={styles.scanningText}>
-                  {state.isActive ? '~ SCANNING FREQUENCIES ~' : '[ SYSTEM STANDBY ]'}
+                  {state.isActive ? '~ LISTENING ~' : '[ PRESS SCAN TO BEGIN ]'}
                 </Text>
               )}
             </View>
