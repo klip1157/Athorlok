@@ -20,7 +20,7 @@
     "@shopify/react-native-skia": "^2.4.14",
     "@tensorflow/tfjs": "^4.22.0",
     "@tensorflow/tfjs-react-native": "^1.0.0",
-    "expo": "^54.0.31",
+    "expo": "^54.0.32",
     "expo-av": "^16.0.8",
     "expo-blur": "~14.1.5",
     "expo-camera": "^17.0.10",
