@@ -1,0 +1,30 @@
+name: Android CI Build
+on: [push, workflow_dispatch] # Runs on every push or manual trigger
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4 # Downloads your code to the runner
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v3
+        with:
+          java-version: '17'
+          distribution: 'temurin' # Prepares the Java environment
+
+      - name: Grant Execute Permission for Gradlew
+        run: chmod +x gradlew # Fixes common "permission denied" errors
+
+      - name: Run Unit Tests
+        run: ./gradlew test # Examines code logic by running existing tests
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug # Compiles the code into a testable APK
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk # Saves the file for you
