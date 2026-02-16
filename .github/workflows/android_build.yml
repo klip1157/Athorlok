@@ -13,7 +13,10 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: 'gradle'
+          # Caching is removed to stop the "No file matched" error
+
+      - name: Check Folder Structure
+        run: ls -R # This will list your files in the log so we can see the path
 
       - name: Create Gradle Wrapper
         run: gradle wrapper
@@ -28,4 +31,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: my-app-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: "**/build/outputs/apk/debug/*.apk" # Look in all folders for the APK
