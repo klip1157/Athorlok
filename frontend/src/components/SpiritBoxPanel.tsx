@@ -19,6 +19,7 @@ interface SpiritBoxPanelProps {
   onAsk: () => void;
   onFrequencyChange: (value: number) => void;
   onGainChange: (value: number) => void;
+  onPlayRecording?: () => void;
 }
 
 export function SpiritBoxPanel({
@@ -27,6 +28,7 @@ export function SpiritBoxPanel({
   onAsk,
   onFrequencyChange,
   onGainChange,
+  onPlayRecording,
 }: SpiritBoxPanelProps) {
   const textFlicker = useSharedValue(1);
 
@@ -61,9 +63,8 @@ export function SpiritBoxPanel({
   };
 
   const formatTime = (seconds: number) => {
-    const remaining = Math.max(0, 90 - seconds);
-    const mins = Math.floor(remaining / 60);
-    const secs = remaining % 60;
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
@@ -74,7 +75,7 @@ export function SpiritBoxPanel({
         {/* Top label plate */}
         <View style={styles.moduleLabelPlate}>
           <Text style={styles.moduleLabelText}>SPIRIT BOX MODULE</Text>
-          <Text style={styles.moduleSubLabel}>AUDIO FREQUENCY SCANNER • 90 SEC CYCLE</Text>
+          <Text style={styles.moduleSubLabel}>FM SWEEP • LIVE MICROPHONE</Text>
         </View>
 
         {/* Session progress bar when active */}
@@ -82,13 +83,13 @@ export function SpiritBoxPanel({
           <View style={styles.progressSection}>
             <View style={styles.progressInfo}>
               <Text style={styles.progressLabel}>SESSION: {formatTime(state.sessionDuration)}</Text>
-              <Text style={styles.progressLabel}>WORDS: {state.wordsSpoken}</Text>
+              <Text style={styles.progressLabel}>HEARD: {state.wordsSpoken}</Text>
             </View>
             <View style={styles.progressBar}>
               <View 
                 style={[
                   styles.progressFill, 
-                  { width: `${(state.sessionDuration / 90) * 100}%` }
+                  { width: `${Math.round(state.micLevel * 100)}%` }
                 ]} 
               />
             </View>
@@ -125,7 +126,9 @@ export function SpiritBoxPanel({
                 </Animated.Text>
               ) : (
                 <Text style={styles.scanningText}>
-                  {state.isActive ? '~ LISTENING ~' : '[ PRESS SCAN TO BEGIN ]'}
+                  {state.isActive
+                    ? `${state.channelMhz.toFixed(1)} MHz  ${state.holding ? 'HOLDING CHANNEL' : state.statusText}`
+                    : '[ PRESS SCAN TO BEGIN ]'}
                 </Text>
               )}
             </View>
@@ -136,7 +139,7 @@ export function SpiritBoxPanel({
         <View style={styles.knobsSection}>
           {/* Frequency control */}
           <View style={styles.knobGroup}>
-            <Text style={styles.knobLabel}>FREQUENCY</Text>
+            <Text style={styles.knobLabel}>SWEEP RATE</Text>
             <View style={styles.knobContainer}>
               <TouchableOpacity
                 style={styles.knobButton}
@@ -149,7 +152,7 @@ export function SpiritBoxPanel({
               
               <View style={styles.knobDisplay}>
                 <Text style={styles.knobValue}>{state.frequency}</Text>
-                <Text style={styles.knobUnit}>Hz</Text>
+                <Text style={styles.knobUnit}>%</Text>
               </View>
               
               <TouchableOpacity
@@ -184,7 +187,7 @@ export function SpiritBoxPanel({
               
               <View style={styles.knobDisplay}>
                 <Text style={styles.knobValue}>{state.gain}</Text>
-                <Text style={styles.knobUnit}>dB</Text>
+                <Text style={styles.knobUnit}>%</Text>
               </View>
               
               <TouchableOpacity
@@ -234,11 +237,21 @@ export function SpiritBoxPanel({
                 color={state.isActive ? COLORS.bulbAmber : COLORS.labelTextDim}
               />
               <Text style={[styles.buttonText, state.isActive && { color: COLORS.bulbAmber }]}>
-                QUERY
+                {state.holding ? 'HOLD' : 'QUERY'}
               </Text>
             </View>
           </TouchableOpacity>
         </View>
+
+        {state.error ? (
+          <Text style={styles.errorText}>{state.error}</Text>
+        ) : null}
+
+        {state.recordingUri && !state.isActive && onPlayRecording ? (
+          <TouchableOpacity style={styles.playbackButton} onPress={onPlayRecording}>
+            <Text style={styles.playbackText}>PLAY LAST MIC RECORDING</Text>
+          </TouchableOpacity>
+        ) : null}
 
         {/* Response log */}
         {state.responseLog.length > 0 && (
@@ -250,7 +263,7 @@ export function SpiritBoxPanel({
                   <Text style={[styles.logPhrase, { color: getTierColor() }]}>
                     "{log.phrase}"
                   </Text>
-                  <Text style={styles.logMeta}>[{log.tier}]</Text>
+                  <Text style={styles.logMeta}>[{log.frequency.toFixed(1)} MHz]</Text>
                 </View>
               ))}
             </ScrollView>
@@ -585,6 +598,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.3)',
     borderBottomColor: COLORS.brassShadow,
+  },
+  errorText: {
+    color: COLORS.bulbRed,
+    fontSize: 10,
+    textAlign: 'center',
+    marginTop: 8,
+    paddingHorizontal: 12,
+  },
+  playbackButton: {
+    marginTop: 8,
+    marginHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: COLORS.brassHighlight,
+    alignItems: 'center',
+  },
+  playbackText: {
+    color: COLORS.bulbAmber,
+    fontSize: 10,
+    letterSpacing: 1,
+    fontWeight: 'bold',
   },
 });
 
