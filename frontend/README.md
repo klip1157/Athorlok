@@ -1,19 +1,14 @@
 # AETHERLOCK
 
-Android investigation app built with Expo.
+Standalone Android investigation app.
 
-## Easiest way to run it
-
-1. Install Expo Go on your Android phone.
-2. From this folder:
+## Build the APK
 
 ```bash
 yarn install
-yarn start
+yarn apk
 ```
 
-3. Scan the QR code with Expo Go.
+The installable file is `android/app/build/outputs/apk/release/app-release.apk`. Expo Go is not required to run that APK.
 
-If the phone cannot reach this computer, run `yarn start --tunnel`.
-
-See the repository root `README.md` for APK builds and the optional backend.
+See the repository root `README.md` for install steps and the optional backend.
