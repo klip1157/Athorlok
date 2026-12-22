@@ -65,13 +65,6 @@ export default function InvestigationScreen() {
     };
   }, [sessionActive]);
 
-  // Trigger spirit box on entity detection
-  useEffect(() => {
-    if (entityDetected && spiritBox.isActive) {
-      spiritBox.triggerResponse(sensorData.anomalyScore);
-    }
-  }, [entityDetected]);
-
   // Log spirit box responses
   useEffect(() => {
     if (spiritBox.currentPhrase && sessionActive) {
@@ -304,6 +297,7 @@ export default function InvestigationScreen() {
             onAsk={() => spiritBox.askQuestion(sensorData.anomalyScore)}
             onFrequencyChange={spiritBox.setFrequency}
             onGainChange={spiritBox.setGain}
+            onPlayRecording={spiritBox.playLastRecording}
           />
 
           {/* Control section */}

@@ -114,29 +114,6 @@ export const SHADOWS = {
   },
 };
 
-export const SPIRIT_BOX_PHRASES = {
-  mundane: [
-    'Still...', 'Wait...', 'Here...', 'Cold...', 'Dark...',
-    'Listen...', 'Quiet...', 'Shadow...', 'Fading...', 'Near...',
-    'Watch...', 'Alone...', 'Time...', 'Gone...', 'Stay...',
-    'Empty...', 'Old...', 'Lost...', 'Searching...', 'Waiting...',
-  ],
-  spooky: [
-    'Behind you...', "Don't turn...", 'Not alone...', 'They see...',
-    'Closer now...', 'In the dark...', 'Watch the corner...', 'Something moved...',
-    'Feel that?...', 'Getting cold...', 'Who are you?...', 'Why here?...',
-    'Left behind...', 'Never left...', 'Still here...', 'Remember me...',
-    'Can you hear?...', 'Through the veil...', 'The door opens...', 'Watching always...',
-  ],
-  malevolent: [
-    'Look at it...', 'You opened it...', "Don't stop now...",
-    'We see everything...', 'Too late...', 'Coming through...',
-    'Let us in...', 'You called us...', 'No escape...',
-    'Getting closer...', 'Behind the mirror...', 'In your shadow...',
-    'We were waiting...', 'Finally...', 'The door is open...',
-  ],
-};
-
 export const COHERENCE_COLORS = {
   stable: COLORS.signalStable,
   partial: COLORS.signalPartial,

@@ -4,6 +4,8 @@ AETHERLOCK is a standalone Android paranormal investigation app. Install the APK
 
 The main screen shows a camera viewport, analog sensor dials, a spirit box, and a session archive. Session logs stay on the device. The optional FastAPI backend is not required to use the app.
 
+The spirit box sweeps an FM-style channel display, plays radio static, and listens on the microphone. Words on the readout are transcripts of audio the phone actually heard. Headphones help keep the speaker static from feeding back into the mic.
+
 ## Install the standalone APK
 
 1. Download `aetherlock-standalone-apk` from the latest successful [Android Build Workflow](https://github.com/klip1157/Athorlok/actions/workflows/android_build.yml) run.

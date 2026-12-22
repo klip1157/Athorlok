@@ -1,11 +1,12 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import * as Speech from 'expo-speech';
-import { SPIRIT_BOX_PHRASES } from '../constants/theme';
+import { Audio } from 'expo-av';
+import { Platform } from 'react-native';
+import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 
 export interface SpiritBoxState {
   isActive: boolean;
-  frequency: number; // 0-100
-  gain: number; // 0-100
+  frequency: number; // 0-100 sweep rate
+  gain: number; // 0-100 static volume
   currentPhrase: string | null;
   tier: 'mundane' | 'spooky' | 'malevolent';
   responseLog: Array<{
@@ -16,12 +17,36 @@ export interface SpiritBoxState {
   }>;
   wordsSpoken: number;
   sessionDuration: number;
+  channelMhz: number;
+  holding: boolean;
+  micLevel: number;
+  statusText: string;
+  error: string | null;
+  recordingUri: string | null;
 }
 
-// Session config: 5-7 words over 90 seconds
-const SESSION_DURATION = 90; // seconds
-const MIN_WORDS = 5;
-const MAX_WORDS = 7;
+const FM_MIN = 87.5;
+const FM_MAX = 108.0;
+const FM_STEP = 0.2;
+const STATIC_ASSET = require('../../assets/audio/static.wav');
+
+function sweepIntervalMs(frequency: number) {
+  // Hardware spirit boxes typically dwell about 80-350 ms per channel.
+  return Math.round(350 - (frequency / 100) * 270);
+}
+
+function nextChannel(current: number, direction: 1 | -1) {
+  const next = current + direction * FM_STEP;
+  if (next > FM_MAX) return FM_MIN;
+  if (next < FM_MIN) return FM_MAX;
+  return Math.round(next * 10) / 10;
+}
+
+function confidenceTier(confidence: number): SpiritBoxState['tier'] {
+  if (confidence >= 0.7) return 'malevolent';
+  if (confidence >= 0.4) return 'spooky';
+  return 'mundane';
+}
 
 export function useAudio() {
   const [state, setState] = useState<SpiritBoxState>({
@@ -33,198 +58,381 @@ export function useAudio() {
     responseLog: [],
     wordsSpoken: 0,
     sessionDuration: 0,
+    channelMhz: 98.1,
+    holding: false,
+    micLevel: 0,
+    statusText: 'STANDBY',
+    error: null,
+    recordingUri: null,
   });
 
-  const phraseTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeRef = useRef(false);
+  const holdingRef = useRef(false);
+  const frequencyRef = useRef(50);
+  const gainRef = useRef(50);
+  const channelRef = useRef(98.1);
+  const directionRef = useRef<1 | -1>(1);
+  const soundRef = useRef<Audio.Sound | null>(null);
+  const sweepTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const sessionInterval = useRef<ReturnType<typeof setInterval> | null>(null);
-  const wordSchedule = useRef<number[]>([]);
-  const targetWords = useRef<number>(0);
-  const isSpeaking = useRef<boolean>(false);
+  const phraseTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const listenersRef = useRef<Array<{ remove: () => void }>>([]);
+  const lastLoggedPhrase = useRef<string | null>(null);
+  const recognitionFailedRef = useRef(false);
 
-  // Generate random schedule for when words should be spoken
-  const generateWordSchedule = useCallback(() => {
-    const numWords = MIN_WORDS + Math.floor(Math.random() * (MAX_WORDS - MIN_WORDS + 1));
-    targetWords.current = numWords;
-    
-    // Generate random times spread across 90 seconds
-    const times: number[] = [];
-    for (let i = 0; i < numWords; i++) {
-      // Spread words across the session with some randomness
-      const baseTime = (SESSION_DURATION / numWords) * i;
-      const randomOffset = Math.random() * 10 - 5; // +/- 5 seconds
-      const time = Math.max(3, Math.min(SESSION_DURATION - 3, baseTime + randomOffset + 5));
-      times.push(Math.floor(time));
+  const clearSweep = useCallback(() => {
+    if (sweepTimer.current) {
+      clearInterval(sweepTimer.current);
+      sweepTimer.current = null;
     }
-    
-    // Sort and remove duplicates
-    wordSchedule.current = [...new Set(times)].sort((a, b) => a - b);
-    console.log('Word schedule:', wordSchedule.current);
   }, []);
 
-  // Determine tier based on anomaly score
-  const determineTier = useCallback((anomalyScore: number): 'mundane' | 'spooky' | 'malevolent' => {
-    if (anomalyScore >= 70) return 'malevolent';
-    if (anomalyScore >= 40) return 'spooky';
-    return 'mundane';
-  }, []);
+  const startSweep = useCallback(() => {
+    clearSweep();
+    sweepTimer.current = setInterval(() => {
+      if (!activeRef.current || holdingRef.current) return;
+      const channel = nextChannel(channelRef.current, directionRef.current);
+      channelRef.current = channel;
+      setState((prev) => ({ ...prev, channelMhz: channel }));
+    }, sweepIntervalMs(frequencyRef.current));
+  }, [clearSweep]);
 
-  // Get random phrase from current tier
-  const getRandomPhrase = useCallback((tier: 'mundane' | 'spooky' | 'malevolent') => {
-    const phrases = SPIRIT_BOX_PHRASES[tier];
-    return phrases[Math.floor(Math.random() * phrases.length)];
-  }, []);
-
-  // Speak a phrase using text-to-speech
-  const speakPhrase = useCallback(async (phrase: string, tier: 'mundane' | 'spooky' | 'malevolent') => {
-    if (isSpeaking.current) return;
-    
-    isSpeaking.current = true;
-    
-    // Configure voice based on tier
-    const speechOptions: Speech.SpeechOptions = {
-      language: 'en-US',
-      pitch: tier === 'malevolent' ? 0.7 : tier === 'spooky' ? 0.85 : 1.0,
-      rate: tier === 'malevolent' ? 0.6 : tier === 'spooky' ? 0.7 : 0.8,
-      volume: (state.gain / 100) * 0.8 + 0.2, // Map 0-100 to 0.2-1.0
-      onDone: () => {
-        isSpeaking.current = false;
-      },
-      onError: () => {
-        isSpeaking.current = false;
-      },
-    };
-
+  const stopStatic = useCallback(async () => {
+    const sound = soundRef.current;
+    soundRef.current = null;
+    if (!sound) return;
     try {
-      // Stop any current speech
-      await Speech.stop();
-      
-      // Speak the phrase
-      Speech.speak(phrase.replace('...', ''), speechOptions);
+      await sound.stopAsync();
+      await sound.unloadAsync();
     } catch (error) {
-      console.log('Speech error:', error);
-      isSpeaking.current = false;
+      console.log('Static stop error:', error);
     }
-  }, [state.gain]);
+  }, []);
 
-  // Trigger a spirit box response
-  const triggerResponse = useCallback((anomalyScore: number = 30) => {
-    const tier = determineTier(anomalyScore);
-    const phrase = getRandomPhrase(tier);
-    
+  const startStatic = useCallback(async () => {
+    await stopStatic();
+    await Audio.setAudioModeAsync({
+      allowsRecordingIOS: true,
+      playsInSilentModeIOS: true,
+      staysActiveInBackground: false,
+      shouldDuckAndroid: false,
+      playThroughEarpieceAndroid: false,
+    });
+    const volume = Math.max(0.12, Math.min(1, gainRef.current / 100));
+    const { sound } = await Audio.Sound.createAsync(STATIC_ASSET, {
+      isLooping: true,
+      volume,
+      shouldPlay: true,
+    });
+    soundRef.current = sound;
+  }, [stopStatic]);
+
+  const stopRecognition = useCallback(() => {
+    try {
+      ExpoSpeechRecognitionModule.abort();
+    } catch (error) {
+      console.log('Recognition abort error:', error);
+    }
+  }, []);
+
+  const startRecognition = useCallback(() => {
+    if (!activeRef.current) return;
+    try {
+      ExpoSpeechRecognitionModule.start({
+        lang: 'en-US',
+        interimResults: true,
+        continuous: true,
+        maxAlternatives: 1,
+        requiresOnDeviceRecognition: false,
+        addsPunctuation: false,
+        volumeChangeEventOptions: {
+          enabled: true,
+          intervalMillis: 120,
+        },
+        recordingOptions: {
+          persist: true,
+        },
+        androidIntentOptions: {
+          EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS: 8000,
+          EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS: 8000,
+          EXTRA_MASK_OFFENSIVE_WORDS: false,
+        },
+      });
+    } catch (error) {
+      console.log('Recognition start error:', error);
+      recognitionFailedRef.current = true;
+      setState((prev) => ({
+        ...prev,
+        error: 'Speech recognition could not start on this device.',
+        statusText: holdingRef.current ? 'HOLDING CHANNEL' : 'SWEEP ONLY',
+      }));
+    }
+  }, []);
+
+  const attachRecognitionListeners = useCallback(() => {
+    listenersRef.current.forEach((listener) => listener.remove());
+    listenersRef.current = [
+      ExpoSpeechRecognitionModule.addListener('start', () => {
+        if (!activeRef.current) return;
+        recognitionFailedRef.current = false;
+        setState((prev) => ({
+          ...prev,
+          statusText: holdingRef.current ? 'HOLDING CHANNEL' : 'SWEEPING / LISTENING',
+          error: null,
+        }));
+      }),
+      ExpoSpeechRecognitionModule.addListener('volumechange', (event) => {
+        const normalized = Math.max(0, Math.min(1, (event.value + 2) / 12));
+        setState((prev) => ({ ...prev, micLevel: normalized }));
+      }),
+      ExpoSpeechRecognitionModule.addListener('result', (event) => {
+        const transcript = event.results?.[0]?.transcript?.trim();
+        if (!transcript) return;
+        const confidence = event.results[0]?.confidence ?? -1;
+        const tier = confidenceTier(confidence);
+        setState((prev) => ({
+          ...prev,
+          currentPhrase: transcript,
+          tier,
+        }));
+
+        if (event.isFinal && transcript !== lastLoggedPhrase.current) {
+          lastLoggedPhrase.current = transcript;
+          setState((prev) => ({
+            ...prev,
+            wordsSpoken: prev.wordsSpoken + transcript.split(/\s+/).length,
+            responseLog: [
+              ...prev.responseLog.slice(-49),
+              {
+                timestamp: new Date(),
+                phrase: transcript,
+                tier,
+                frequency: channelRef.current,
+              },
+            ],
+          }));
+        }
+
+        if (phraseTimeout.current) clearTimeout(phraseTimeout.current);
+        phraseTimeout.current = setTimeout(() => {
+          setState((prev) => ({ ...prev, currentPhrase: null }));
+        }, 2800);
+      }),
+      ExpoSpeechRecognitionModule.addListener('audioend', (event) => {
+        if (event.uri) {
+          setState((prev) => ({ ...prev, recordingUri: event.uri }));
+        }
+      }),
+      ExpoSpeechRecognitionModule.addListener('error', (event) => {
+        if (!activeRef.current) return;
+        if (event.error === 'aborted' || event.error === 'no-speech' || event.error === 'speech-timeout') {
+          return;
+        }
+        if (event.error === 'not-allowed' || event.error === 'audio-capture' || event.error === 'service-not-allowed') {
+          recognitionFailedRef.current = true;
+        }
+        const readableError =
+          event.error === 'not-allowed'
+            ? 'Microphone permission was denied.'
+            : event.error === 'audio-capture'
+              ? 'The microphone could not capture audio.'
+              : event.message || event.error;
+        setState((prev) => ({
+          ...prev,
+          error: readableError,
+          statusText: holdingRef.current ? 'HOLDING CHANNEL' : 'SWEEP ONLY',
+        }));
+      }),
+      ExpoSpeechRecognitionModule.addListener('end', () => {
+        if (!activeRef.current || recognitionFailedRef.current) return;
+        if (restartTimer.current) clearTimeout(restartTimer.current);
+        restartTimer.current = setTimeout(() => {
+          startRecognition();
+        }, 280);
+      }),
+    ];
+  }, [startRecognition]);
+
+  const stopSession = useCallback(async () => {
+    activeRef.current = false;
+    holdingRef.current = false;
+    clearSweep();
+    if (sessionInterval.current) {
+      clearInterval(sessionInterval.current);
+      sessionInterval.current = null;
+    }
+    if (restartTimer.current) {
+      clearTimeout(restartTimer.current);
+      restartTimer.current = null;
+    }
+    if (holdTimer.current) {
+      clearTimeout(holdTimer.current);
+      holdTimer.current = null;
+    }
+    stopRecognition();
+    await stopStatic();
     setState((prev) => ({
       ...prev,
-      currentPhrase: phrase,
-      tier,
-      wordsSpoken: prev.wordsSpoken + 1,
-      responseLog: [
-        ...prev.responseLog.slice(-49),
-        {
-          timestamp: new Date(),
-          phrase,
-          tier,
-          frequency: prev.frequency,
-        },
-      ],
+      isActive: false,
+      holding: false,
+      currentPhrase: null,
+      micLevel: 0,
+      statusText: 'STANDBY',
+      error: null,
+    }));
+  }, [clearSweep, stopRecognition, stopStatic]);
+
+  const startSession = useCallback(async () => {
+    setState((prev) => ({
+      ...prev,
+      isActive: true,
+      wordsSpoken: 0,
+      sessionDuration: 0,
+      currentPhrase: null,
+      error: null,
+      statusText: 'STARTING',
+      recordingUri: null,
     }));
 
-    // Speak the phrase
-    speakPhrase(phrase, tier);
-
-    // Clear display after delay
-    if (phraseTimeout.current) clearTimeout(phraseTimeout.current);
-    phraseTimeout.current = setTimeout(() => {
-      setState((prev) => ({ ...prev, currentPhrase: null }));
-    }, 2500);
-  }, [determineTier, getRandomPhrase, speakPhrase]);
-
-  // Toggle spirit box active state
-  const toggleActive = useCallback(() => {
-    setState((prev) => {
-      const newActive = !prev.isActive;
-      
-      if (newActive) {
-        // Starting session
-        generateWordSchedule();
-        
-        // Reset counters
-        const newState = {
+    try {
+      const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!permission.granted) {
+        setState((prev) => ({
           ...prev,
-          isActive: true,
-          wordsSpoken: 0,
-          sessionDuration: 0,
-        };
-        
-        // Start session timer
-        sessionInterval.current = setInterval(() => {
-          setState((s) => {
-            const newDuration = s.sessionDuration + 1;
-            
-            // Check if we should speak a word at this second
-            if (wordSchedule.current.includes(newDuration) && s.wordsSpoken < targetWords.current) {
-              // Trigger response with random anomaly for variety
-              const randomAnomaly = Math.random() * 100;
-              setTimeout(() => triggerResponse(randomAnomaly), Math.random() * 500);
-            }
-            
-            // Auto-stop after 90 seconds
-            if (newDuration >= SESSION_DURATION) {
-              // Will be stopped by the next effect
-            }
-            
-            return { ...s, sessionDuration: newDuration };
-          });
-        }, 1000);
-        
-        return newState;
-      } else {
-        // Stopping session
-        if (sessionInterval.current) {
-          clearInterval(sessionInterval.current);
-          sessionInterval.current = null;
-        }
-        Speech.stop();
-        return { ...prev, isActive: false };
+          isActive: false,
+          statusText: 'MIC PERMISSION NEEDED',
+          error: 'Microphone and speech recognition permission are required.',
+        }));
+        return;
       }
-    });
-  }, [generateWordSchedule, triggerResponse]);
 
-  // Auto-stop after 90 seconds
-  useEffect(() => {
-    if (state.isActive && state.sessionDuration >= SESSION_DURATION) {
-      toggleActive(); // This will stop the session
+      activeRef.current = true;
+      holdingRef.current = false;
+      recognitionFailedRef.current = false;
+      lastLoggedPhrase.current = null;
+      attachRecognitionListeners();
+      await startStatic();
+      startSweep();
+      startRecognition();
+
+      sessionInterval.current = setInterval(() => {
+        setState((prev) => ({ ...prev, sessionDuration: prev.sessionDuration + 1 }));
+      }, 1000);
+    } catch (error) {
+      console.log('Spirit box start error:', error);
+      activeRef.current = false;
+      await stopStatic();
+      setState((prev) => ({
+        ...prev,
+        isActive: false,
+        statusText: 'START FAILED',
+        error: 'The spirit box could not start audio or the microphone.',
+      }));
     }
-  }, [state.sessionDuration, state.isActive]);
+  }, [attachRecognitionListeners, startRecognition, startStatic, startSweep]);
 
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      if (sessionInterval.current) clearInterval(sessionInterval.current);
-      if (phraseTimeout.current) clearTimeout(phraseTimeout.current);
-      Speech.stop();
-    };
-  }, []);
+  const toggleActive = useCallback(() => {
+    if (activeRef.current || state.isActive) {
+      void stopSession();
+    } else {
+      void startSession();
+    }
+  }, [startSession, state.isActive, stopSession]);
 
-  // Set frequency (0-100)
   const setFrequency = useCallback((value: number) => {
-    setState((prev) => ({ ...prev, frequency: Math.max(0, Math.min(100, value)) }));
-  }, []);
+    const next = Math.max(0, Math.min(100, value));
+    frequencyRef.current = next;
+    setState((prev) => ({ ...prev, frequency: next }));
+    if (activeRef.current && !holdingRef.current) startSweep();
+  }, [startSweep]);
 
-  // Set gain (0-100)
   const setGain = useCallback((value: number) => {
-    setState((prev) => ({ ...prev, gain: Math.max(0, Math.min(100, value)) }));
+    const next = Math.max(0, Math.min(100, value));
+    gainRef.current = next;
+    setState((prev) => ({ ...prev, gain: next }));
+    const sound = soundRef.current;
+    if (sound) {
+      void sound.setVolumeAsync(Math.max(0.12, Math.min(1, next / 100)));
+    }
   }, []);
 
-  // Ask a question (manual trigger)
-  const askQuestion = useCallback((anomalyScore: number = 50) => {
-    if (state.isActive) {
-      triggerResponse(anomalyScore);
-    }
-  }, [state.isActive, triggerResponse]);
+  // QUERY holds the current channel so a spoken question can be answered
+  // against a steady band instead of a moving sweep.
+  const askQuestion = useCallback((_anomalyScore: number = 50) => {
+    if (!activeRef.current) return;
+    holdingRef.current = true;
+    clearSweep();
+    setState((prev) => ({
+      ...prev,
+      holding: true,
+      statusText: 'HOLDING CHANNEL',
+    }));
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => {
+      holdingRef.current = false;
+      if (activeRef.current) startSweep();
+      setState((prev) => ({
+        ...prev,
+        holding: false,
+        statusText: prev.isActive
+          ? recognitionFailedRef.current
+            ? 'SWEEP ONLY'
+            : 'SWEEPING / LISTENING'
+          : prev.statusText,
+      }));
+    }, 5000);
+  }, [clearSweep, startSweep]);
 
-  // Clear response log
+  const playLastRecording = useCallback(async () => {
+    if (!state.recordingUri) return;
+    try {
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        playsInSilentModeIOS: true,
+        playThroughEarpieceAndroid: false,
+      });
+      const { sound } = await Audio.Sound.createAsync(
+        { uri: state.recordingUri },
+        { shouldPlay: true }
+      );
+      sound.setOnPlaybackStatusUpdate((status) => {
+        if (status.isLoaded && status.didJustFinish) {
+          void sound.unloadAsync();
+        }
+      });
+    } catch (error) {
+      console.log('Playback error:', error);
+    }
+  }, [state.recordingUri]);
+
   const clearLog = useCallback(() => {
     setState((prev) => ({ ...prev, responseLog: [] }));
   }, []);
+
+  const triggerResponse = useCallback((_anomalyScore: number = 30) => {
+    // Kept for older call sites. The spirit box no longer invents phrases.
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      activeRef.current = false;
+      clearSweep();
+      if (sessionInterval.current) clearInterval(sessionInterval.current);
+      if (phraseTimeout.current) clearTimeout(phraseTimeout.current);
+      if (restartTimer.current) clearTimeout(restartTimer.current);
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+      listenersRef.current.forEach((listener) => listener.remove());
+      stopRecognition();
+      void stopStatic();
+    };
+  }, [clearSweep, stopRecognition, stopStatic]);
+
+  useEffect(() => {
+    frequencyRef.current = state.frequency;
+    gainRef.current = state.gain;
+  }, [state.frequency, state.gain]);
 
   return {
     ...state,
@@ -234,5 +442,7 @@ export function useAudio() {
     askQuestion,
     clearLog,
     triggerResponse,
+    playLastRecording,
+    platform: Platform.OS,
   };
 }
