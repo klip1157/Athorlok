@@ -31,6 +31,10 @@ dist/
 dist
 
 # Environment files (comprehensive coverage)
+.env
+.env.*
+!.env.example
+!**/.env.example
 
 *token.json*
 *credentials.json*
@@ -75,9 +79,10 @@ agenthub/agents/youtube/db
 
 # Build caches
 .cache/
+**/.metro-cache/
+frontend/.expo/
+frontend/dist/
+frontend/web-build/
 
 # Mobile development
-android-sdk/ -e 
-# Environment files
-*.env
-*.env.*
+android-sdk/
