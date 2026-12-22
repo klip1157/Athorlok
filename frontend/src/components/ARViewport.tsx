@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Platform, TouchableOpacity } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as FileSystem from 'expo-file-system/legacy';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -8,11 +9,13 @@ import Animated, {
   withTiming,
   Easing,
 } from 'react-native-reanimated';
-import Svg, { Line, Rect } from 'react-native-svg';
+import Svg, { Line } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
 import { StickFigure, Keypoint } from './StickFigure';
 import { GlyphRing } from './GlyphRing';
+import { detectPose, isPoseTrackingAvailable } from 'aether-pose';
+import { isHumanoidLock, mapPoseToStickFigure, poseCoherence } from '../lib/poseMapping';
 
 interface ARViewportProps {
   width: number;
@@ -21,48 +24,18 @@ interface ARViewportProps {
   onDetection?: (detected: boolean) => void;
 }
 
-// Generate simulated phantom figure based on sensor data
-function generatePhantomFigure(anomalyScore: number, seed: number): Keypoint[] | null {
-  // Probability of detection increases with anomaly score
-  const detectionChance = anomalyScore / 200 + 0.1; // 10-60% base chance
-  if (Math.random() > detectionChance) return null;
-
-  // Generate a humanoid figure with some randomness
-  const centerX = 0.3 + Math.random() * 0.4;
-  const centerY = 0.3 + Math.random() * 0.3;
-  const scale = 0.15 + Math.random() * 0.1;
-  const wobble = () => (Math.random() - 0.5) * 0.02;
-
-  return [
-    { x: centerX + wobble(), y: centerY - scale * 1.5, score: 0.9 }, // 0: nose
-    { x: centerX - 0.02 + wobble(), y: centerY - scale * 1.6, score: 0.8 }, // 1: left eye
-    { x: centerX + 0.02 + wobble(), y: centerY - scale * 1.6, score: 0.8 }, // 2: right eye
-    { x: centerX - 0.04 + wobble(), y: centerY - scale * 1.5, score: 0.7 }, // 3: left ear
-    { x: centerX + 0.04 + wobble(), y: centerY - scale * 1.5, score: 0.7 }, // 4: right ear
-    { x: centerX - scale * 0.6 + wobble(), y: centerY - scale, score: 0.9 }, // 5: left shoulder
-    { x: centerX + scale * 0.6 + wobble(), y: centerY - scale, score: 0.9 }, // 6: right shoulder
-    { x: centerX - scale * 0.8 + wobble(), y: centerY, score: 0.85 }, // 7: left elbow
-    { x: centerX + scale * 0.8 + wobble(), y: centerY, score: 0.85 }, // 8: right elbow
-    { x: centerX - scale * 0.9 + wobble(), y: centerY + scale * 0.5, score: 0.8 }, // 9: left wrist
-    { x: centerX + scale * 0.9 + wobble(), y: centerY + scale * 0.5, score: 0.8 }, // 10: right wrist
-    { x: centerX - scale * 0.4 + wobble(), y: centerY + scale * 0.3, score: 0.9 }, // 11: left hip
-    { x: centerX + scale * 0.4 + wobble(), y: centerY + scale * 0.3, score: 0.9 }, // 12: right hip
-    { x: centerX - scale * 0.5 + wobble(), y: centerY + scale * 1.2, score: 0.85 }, // 13: left knee
-    { x: centerX + scale * 0.5 + wobble(), y: centerY + scale * 1.2, score: 0.85 }, // 14: right knee
-    { x: centerX - scale * 0.5 + wobble(), y: centerY + scale * 2, score: 0.8 }, // 15: left ankle
-    { x: centerX + scale * 0.5 + wobble(), y: centerY + scale * 2, score: 0.8 }, // 16: right ankle
-  ];
-}
-
 export function ARViewport({ width, height, anomalyScore, onDetection }: ARViewportProps) {
   const [permission, requestPermission] = useCameraPermissions();
-  const [phantomFigures, setPhantomFigures] = useState<Array<{ keypoints: Keypoint[]; coherence: 'stable' | 'partial' | 'low' }>>([
-  ]);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [figures, setFigures] = useState<Array<{ keypoints: Keypoint[]; coherence: 'stable' | 'partial' | 'low' }>>([]);
+  const [trackingLabel, setTrackingLabel] = useState(
+    Platform.OS === 'android' ? 'SCANNING...' : 'BODY TRACKING RUNS ON THE PHONE'
+  );
+  const cameraRef = useRef<CameraView>(null);
+  const busyRef = useRef(false);
   const scanlineY = useSharedValue(0);
   const gridPulse = useSharedValue(0.3);
-  const detectionSeed = useRef(Math.random());
 
-  // Animate scanline
   useEffect(() => {
     scanlineY.value = withRepeat(
       withTiming(height, { duration: 3000, easing: Easing.linear }),
@@ -74,13 +47,85 @@ export function ARViewport({ width, height, anomalyScore, onDetection }: ARViewp
       -1,
       true
     );
-  }, [height]);
+  }, [height, gridPulse, scanlineY]);
 
-  // Keep the viewport empty until a real body detector reports a form.
   useEffect(() => {
-    setPhantomFigures([]);
-    onDetection?.(false);
-  }, [onDetection]);
+    if (!permission?.granted || !cameraReady || Platform.OS !== 'android') {
+      setFigures([]);
+      onDetection?.(false);
+      return;
+    }
+
+    if (!isPoseTrackingAvailable()) {
+      setTrackingLabel('BODY TRACKER UNAVAILABLE');
+      onDetection?.(false);
+      return;
+    }
+
+    let cancelled = false;
+
+    const scanFrame = async () => {
+      if (cancelled || busyRef.current || !cameraRef.current) return;
+      busyRef.current = true;
+      let photoUri: string | null = null;
+
+      try {
+        const photo = await cameraRef.current.takePictureAsync({
+          quality: 0.25,
+          skipProcessing: true,
+          shutterSound: false,
+        });
+        photoUri = photo?.uri ?? null;
+        if (!photoUri || cancelled) return;
+
+        const result = await detectPose(photoUri);
+        if (cancelled) return;
+
+        if (!result?.landmarks?.length) {
+          setFigures([]);
+          setTrackingLabel('SCANNING...');
+          onDetection?.(false);
+          return;
+        }
+
+        const keypoints = mapPoseToStickFigure(result.landmarks);
+        if (!isHumanoidLock(keypoints)) {
+          setFigures([]);
+          setTrackingLabel('SCANNING...');
+          onDetection?.(false);
+          return;
+        }
+
+        setFigures([{ keypoints, coherence: poseCoherence(keypoints) }]);
+        setTrackingLabel('HUMANOID FORM LOCK');
+        onDetection?.(true);
+      } catch (error) {
+        console.log('Pose scan error:', error);
+        if (!cancelled) {
+          setTrackingLabel('SCAN RETRY');
+        }
+      } finally {
+        if (photoUri) {
+          try {
+            await FileSystem.deleteAsync(photoUri, { idempotent: true });
+          } catch (error) {
+            console.log('Pose frame cleanup error:', error);
+          }
+        }
+        busyRef.current = false;
+      }
+    };
+
+    const interval = setInterval(() => {
+      void scanFrame();
+    }, 650);
+    void scanFrame();
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [cameraReady, onDetection, permission?.granted]);
 
   const scanlineStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: scanlineY.value }],
@@ -112,24 +157,21 @@ export function ARViewport({ width, height, anomalyScore, onDetection }: ARViewp
 
   return (
     <View style={[styles.container, { width, height }]}>
-      {/* Camera Feed */}
       <CameraView
+        ref={cameraRef}
         style={StyleSheet.absoluteFill}
         facing="back"
+        onCameraReady={() => setCameraReady(true)}
       />
 
-      {/* Green tint overlay */}
       <View style={styles.tintOverlay} />
 
-      {/* Glyph ring in background */}
       <View style={styles.glyphContainer}>
         <GlyphRing size={Math.min(width, height) * 0.9} speed={40} intensity={anomalyScore} />
       </View>
 
-      {/* Depth grid overlay */}
       <Animated.View style={[styles.gridOverlay, gridStyle]}>
         <Svg width={width} height={height}>
-          {/* Horizontal grid lines */}
           {Array.from({ length: 8 }).map((_, i) => (
             <Line
               key={`h-${i}`}
@@ -142,7 +184,6 @@ export function ARViewport({ width, height, anomalyScore, onDetection }: ARViewp
               opacity={0.3}
             />
           ))}
-          {/* Vertical grid lines */}
           {Array.from({ length: 6 }).map((_, i) => (
             <Line
               key={`v-${i}`}
@@ -155,7 +196,6 @@ export function ARViewport({ width, height, anomalyScore, onDetection }: ARViewp
               opacity={0.3}
             />
           ))}
-          {/* Center crosshair */}
           <Line
             x1={width / 2 - 20}
             y1={height / 2}
@@ -177,34 +217,28 @@ export function ARViewport({ width, height, anomalyScore, onDetection }: ARViewp
         </Svg>
       </Animated.View>
 
-      {/* Stick figure overlays */}
-      {phantomFigures.map((figure, index) => (
+      {figures.map((figure, index) => (
         <StickFigure
           key={index}
           keypoints={figure.keypoints}
           coherence={figure.coherence}
           width={width}
           height={height}
-          jitter={true}
-          flicker={true}
+          jitter={false}
+          flicker={false}
         />
       ))}
 
-      {/* Scanning line */}
       <Animated.View style={[styles.scanline, { width }, scanlineStyle]} />
 
-      {/* Corner brackets */}
       <View style={[styles.cornerBracket, styles.topLeft]} />
       <View style={[styles.cornerBracket, styles.topRight]} />
       <View style={[styles.cornerBracket, styles.bottomLeft]} />
       <View style={[styles.cornerBracket, styles.bottomRight]} />
 
-      {/* Detection status */}
       <View style={styles.statusBar}>
-        <View style={[styles.statusDot, phantomFigures.length > 0 && styles.statusDotActive]} />
-        <Text style={styles.statusLabel}>
-          {phantomFigures.length > 0 ? 'HUMANOID FORM LOCK' : 'SCANNING...'}
-        </Text>
+        <View style={[styles.statusDot, figures.length > 0 && styles.statusDotActive]} />
+        <Text style={styles.statusLabel}>{trackingLabel}</Text>
       </View>
     </View>
   );

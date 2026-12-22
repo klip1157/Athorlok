@@ -10,6 +10,8 @@ When the app opens, it shows an investigational notice. The notice says the app 
 
 The field monitor holds the EMF, EVP, radar, and log tools. The SLS camera is a separate screen. Both screens share the spirit box, and the EMF, EVP, FORM, and BOX lamps flash when those readings are active.
 
+On the phone, the camera screen tracks a humanoid body and draws the joints it finds. An empty view stays empty. Point it at a person to confirm the lock before treating any other outline as a finding.
+
 ## Install the standalone APK
 
 1. Download `aetherlock-standalone-apk` from the latest successful [Android Build Workflow](https://github.com/klip1157/Athorlok/actions/workflows/android_build.yml) run.
