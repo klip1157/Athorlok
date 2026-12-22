@@ -37,7 +37,7 @@ npx expo start
 
 ## Requirements for the Expo Go path
 
-- Node.js 20.19.4 or newer
+- Node.js 22 or newer
 - Yarn 1.22, or npm
 - An Android phone with Expo Go
 - The phone and computer on the same network, unless you use `--tunnel`
