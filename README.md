@@ -6,6 +6,8 @@ The main screen shows a camera viewport, analog sensor dials, a spirit box, and 
 
 The spirit box sweeps an FM-style channel display, plays radio static, and listens on the microphone. Words on the readout are transcripts of audio the phone actually heard. Headphones help keep the speaker static from feeding back into the mic.
 
+When the app opens, it shows an investigational notice. The notice says the app is for paranormal investigational use, that some readings can be false, and that findings need to be double-checked. The instrument opens after that notice is acknowledged.
+
 ## Install the standalone APK
 
 1. Download `aetherlock-standalone-apk` from the latest successful [Android Build Workflow](https://github.com/klip1157/Athorlok/actions/workflows/android_build.yml) run.
