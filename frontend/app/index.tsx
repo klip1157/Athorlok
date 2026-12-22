@@ -284,6 +284,9 @@ export default function InvestigationScreen() {
                 <TouchableOpacity onPress={() => router.push('/history')}>
                   <Text style={styles.archiveLink}>ARCHIVE</Text>
                 </TouchableOpacity>
+                <TouchableOpacity onPress={() => router.push('/board')}>
+                  <Text style={styles.archiveLink}>BOARD</Text>
+                </TouchableOpacity>
               </View>
             </View>
           </View>
