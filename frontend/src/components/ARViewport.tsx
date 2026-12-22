@@ -76,31 +76,11 @@ export function ARViewport({ width, height, anomalyScore, onDetection }: ARViewp
     );
   }, [height]);
 
-  // Simulate phantom detection based on anomaly score
+  // Keep the viewport empty until a real body detector reports a form.
   useEffect(() => {
-    const interval = setInterval(() => {
-      detectionSeed.current = Math.random();
-      const figure = generatePhantomFigure(anomalyScore, detectionSeed.current);
-      
-      if (figure) {
-        // Determine coherence based on anomaly
-        let coherence: 'stable' | 'partial' | 'low' = 'low';
-        if (anomalyScore > 60) coherence = 'stable';
-        else if (anomalyScore > 30) coherence = 'partial';
-
-        setPhantomFigures([{ keypoints: figure, coherence }]);
-        onDetection?.(true);
-      } else {
-        // Small chance to keep existing figure
-        if (Math.random() > 0.7) {
-          setPhantomFigures([]);
-          onDetection?.(false);
-        }
-      }
-    }, 2000 + Math.random() * 2000);
-
-    return () => clearInterval(interval);
-  }, [anomalyScore, onDetection]);
+    setPhantomFigures([]);
+    onDetection?.(false);
+  }, [onDetection]);
 
   const scanlineStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: scanlineY.value }],
@@ -223,7 +203,7 @@ export function ARViewport({ width, height, anomalyScore, onDetection }: ARViewp
       <View style={styles.statusBar}>
         <View style={[styles.statusDot, phantomFigures.length > 0 && styles.statusDotActive]} />
         <Text style={styles.statusLabel}>
-          {phantomFigures.length > 0 ? `${phantomFigures.length} ENTITY DETECTED` : 'SCANNING...'}
+          {phantomFigures.length > 0 ? 'HUMANOID FORM LOCK' : 'SCANNING...'}
         </Text>
       </View>
     </View>

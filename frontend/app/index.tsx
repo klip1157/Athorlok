@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -6,73 +6,65 @@ import {
   ScrollView,
   Dimensions,
   TouchableOpacity,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withRepeat,
-  withSequence,
-  withTiming,
-  Easing,
-} from 'react-native-reanimated';
-import Svg, { 
-  Rect, 
-  Line, 
-  Text as SvgText, 
-  Circle,
-  Defs,
-  LinearGradient,
-  Stop,
-  G,
-} from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS } from '../src/constants/theme';
-import { BrassFrame } from '../src/components/BrassFrame';
-import { AnalogDial } from '../src/components/AnalogDial';
-import { IndicatorLamp } from '../src/components/IndicatorLamp';
-import { ARViewport } from '../src/components/ARViewport';
-import { SpiritBoxPanel } from '../src/components/SpiritBoxPanel';
-import { useSensors } from '../src/hooks/useSensors';
-import { useAudio } from '../src/hooks/useAudio';
+import { GhostRadar } from '../src/components/GhostRadar';
+import { WaveformDisplay } from '../src/components/WaveformDisplay';
+import { AlertLamps } from '../src/components/AlertLamps';
+import { useInvestigation } from '../src/context/InvestigationContext';
+import { useRadarSurvey } from '../src/hooks/useRadarSurvey';
 import { useSessionLog } from '../src/hooks/useSessionLog';
+import { getMoonPhase } from '../src/lib/moonPhase';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const VIEWPORT_HEIGHT = SCREEN_HEIGHT * 0.42;
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const GREEN = '#39FF14';
+const PANEL = Math.min(SCREEN_WIDTH - 28, 520);
+
+type DetectionMode = 'emf-evp' | 'emf' | 'evp' | 'radar';
 
 export default function InvestigationScreen() {
   const router = useRouter();
   const [sessionActive, setSessionActive] = useState(false);
-  const [entityDetected, setEntityDetected] = useState(false);
   const [sessionTime, setSessionTime] = useState(0);
+  const [mode, setMode] = useState<DetectionMode>('emf-evp');
+  const [sensitivity, setSensitivity] = useState(62);
+  const [waveSamples, setWaveSamples] = useState<number[]>(() => Array(48).fill(0));
 
-  const sensorData = useSensors(sessionActive);
-  const spiritBox = useAudio();
+  const { sensorData, spiritBox, formDetected, totalFieldMg, deviationMg, emfAlert, evpAlert } =
+    useInvestigation();
   const sessionLog = useSessionLog();
+  const moon = useMemo(() => getMoonPhase(), []);
+  const radar = useRadarSurvey(true, deviationMg, formDetected);
 
-  // Session timer
   useEffect(() => {
     let interval: ReturnType<typeof setInterval> | undefined;
     if (sessionActive) {
-      interval = setInterval(() => {
-        setSessionTime((prev) => prev + 1);
-      }, 1000);
+      interval = setInterval(() => setSessionTime((prev) => prev + 1), 1000);
     }
     return () => {
       if (interval) clearInterval(interval);
     };
   }, [sessionActive]);
 
-  // Log spirit box responses
+  useEffect(() => {
+    const sample = spiritBox.isActive
+      ? (spiritBox.micLevel * 2 - 1) * (0.35 + spiritBox.gain / 180)
+      : Math.sin(Date.now() / 180) * 0.04;
+    setWaveSamples((prev) => [...prev.slice(1), sample]);
+    const timer = setInterval(() => {
+      const next = spiritBox.isActive
+        ? (spiritBox.micLevel * 2 - 1) * (0.4 + Math.random() * 0.2)
+        : (Math.random() - 0.5) * 0.08;
+      setWaveSamples((prev) => [...prev.slice(1), next]);
+    }, 90);
+    return () => clearInterval(timer);
+  }, [spiritBox.gain, spiritBox.isActive, spiritBox.micLevel]);
+
   useEffect(() => {
     if (spiritBox.currentPhrase && sessionActive) {
-      sessionLog.logSpiritResponse(
-        spiritBox.currentPhrase,
-        spiritBox.tier,
-        spiritBox.frequency
-      );
+      sessionLog.logSpiritResponse(spiritBox.currentPhrase, spiritBox.tier, spiritBox.frequency);
     }
   }, [spiritBox.currentPhrase, sessionActive]);
 
@@ -85,6 +77,7 @@ export default function InvestigationScreen() {
   const handleToggleSession = async () => {
     if (!sessionActive) {
       setSessionTime(0);
+      radar.resetSurvey();
       sessionLog.startSession();
     } else {
       await sessionLog.endSession();
@@ -92,255 +85,207 @@ export default function InvestigationScreen() {
     setSessionActive(!sessionActive);
   };
 
-  const handleDetection = useCallback((detected: boolean) => {
-    setEntityDetected(detected);
-    if (detected && sessionActive) {
-      sessionLog.logDetection(1, 'partial', sensorData.anomalyScore);
-    }
-  }, [sessionActive, sensorData.anomalyScore]);
+  const emfBars = Math.max(1, Math.min(12, Math.round((deviationMg / 12) * 12) || 1));
+  const fieldStatus = deviationMg >= 8 ? 'HIGH' : deviationMg >= 2.5 ? 'ELEVATED' : 'NORMAL';
+  const signalPercent = Math.min(100, deviationMg * 8 + (formDetected ? 25 : 0));
+  const showEmf = mode === 'emf-evp' || mode === 'emf' || mode === 'radar';
+  const showEvp = mode === 'emf-evp' || mode === 'evp';
+  const showRadar = mode === 'emf-evp' || mode === 'radar';
+  const logLines = (sessionLog.currentSession?.logs ?? [])
+    .slice(-4)
+    .reverse()
+    .map((entry) => {
+      const time = entry.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      if (entry.type === 'spirit_response') return `${time}  EVP ${entry.data.phrase ?? ''}`.trim();
+      if (entry.type === 'detection') return `${time}  Form contact`;
+      if (entry.type === 'sensor_anomaly') return `${time}  EMF spike`;
+      return `${time}  ${entry.data.event ?? 'Session event'}`;
+    });
 
   return (
-    <View style={styles.container}>
-      {/* Leather texture background */}
-      <View style={styles.leatherBackground}>
-        <View style={styles.leatherStitch} />
-      </View>
+    <View style={styles.screen}>
+      <SafeAreaView style={styles.safe}>
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <View style={styles.chassis}>
+            <View style={styles.headerRow}>
+              <View style={styles.tube} />
+              <View style={styles.nameplate}>
+                <Text style={styles.brand}>EMF / EVP DETECTOR</Text>
+                <Text style={styles.subBrand}>PARANORMAL FIELD MONITOR</Text>
+              </View>
+              <View style={styles.tube} />
+            </View>
 
-      <SafeAreaView style={styles.safeArea}>
-        {/* Main brass equipment body */}
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Header nameplate */}
-          <View style={styles.nameplateContainer}>
-            <TouchableOpacity onPress={() => router.push('/history')} style={styles.archiveButton}>
-              <Ionicons name="folder-outline" size={18} color={COLORS.brassShadow} />
+            <AlertLamps
+              emf={emfAlert}
+              evp={evpAlert}
+              form={formDetected}
+              box={spiritBox.isActive}
+            />
+
+            <TouchableOpacity style={styles.cameraFlip} onPress={() => router.push('/camera')}>
+              <Text style={styles.cameraFlipTitle}>SLS CAMERA SCREEN</Text>
+              <Text style={styles.cameraFlipText}>OPEN THE SEPARATE VIEWFINDER</Text>
             </TouchableOpacity>
-            
-            <View style={styles.nameplate}>
-              <View style={styles.nameplateInner}>
-                <Text style={styles.brandName}>AETHERLOCK</Text>
-                <View style={styles.modelRow}>
-                  <Text style={styles.modelText}>AETHERIC DETECTION APPARATUS</Text>
-                </View>
-                <Text style={styles.serialText}>MODEL VII • SERIAL No. 4781 • PATENT PENDING</Text>
-              </View>
-              {/* Nameplate screws */}
-              <View style={[styles.nameplateScrew, styles.screwTL]} />
-              <View style={[styles.nameplateScrew, styles.screwTR]} />
-              <View style={[styles.nameplateScrew, styles.screwBL]} />
-              <View style={[styles.nameplateScrew, styles.screwBR]} />
-            </View>
 
-            {/* Status indicator */}
-            <View style={styles.statusSection}>
-              <IndicatorLamp
-                active={sessionActive}
-                color={entityDetected ? COLORS.bulbRed : COLORS.bulbGreen}
-                pulse={sessionActive && !entityDetected}
-                flicker={entityDetected}
-                size={14}
-                label="STATUS"
-              />
-            </View>
-          </View>
-
-          {/* Main viewport - the viewing glass */}
-          <View style={styles.viewportSection}>
-            <View style={styles.viewportOuter}>
-              <View style={styles.viewportBezel}>
-                {/* Viewport label */}
-                <View style={styles.viewportLabel}>
-                  <Text style={styles.viewportLabelText}>AETHER FRAME VIEWPORT</Text>
-                </View>
-                
-                <ARViewport
-                  width={SCREEN_WIDTH - 48}
-                  height={VIEWPORT_HEIGHT}
-                  anomalyScore={sensorData.anomalyScore}
-                  onDetection={handleDetection}
-                />
-                
-                {/* Corner brackets */}
-                <View style={[styles.cornerBracket, styles.cornerTL]}>
-                  <View style={styles.bracketH} />
-                  <View style={styles.bracketV} />
-                </View>
-                <View style={[styles.cornerBracket, styles.cornerTR]}>
-                  <View style={[styles.bracketH, { right: 0 }]} />
-                  <View style={[styles.bracketV, { right: 0 }]} />
-                </View>
-                <View style={[styles.cornerBracket, styles.cornerBL]}>
-                  <View style={[styles.bracketH, { bottom: 0 }]} />
-                  <View style={[styles.bracketV, { bottom: 0 }]} />
-                </View>
-                <View style={[styles.cornerBracket, styles.cornerBR]}>
-                  <View style={[styles.bracketH, { bottom: 0, right: 0 }]} />
-                  <View style={[styles.bracketV, { bottom: 0, right: 0 }]} />
-                </View>
-              </View>
-              {/* Decorative bolts */}
-              <View style={[styles.viewportBolt, { top: -6, left: 20 }]} />
-              <View style={[styles.viewportBolt, { top: -6, right: 20 }]} />
-              <View style={[styles.viewportBolt, { bottom: -6, left: 20 }]} />
-              <View style={[styles.viewportBolt, { bottom: -6, right: 20 }]} />
-            </View>
-          </View>
-
-          {/* Instrument panel with dials */}
-          <View style={styles.instrumentPanel}>
-            <View style={styles.panelSurface}>
-              {/* Panel label */}
-              <View style={styles.panelLabel}>
-                <Text style={styles.panelLabelText}>SENSOR ARRAY</Text>
-              </View>
-              
-              {/* Dials row */}
-              <View style={styles.dialsRow}>
-                <AnalogDial
-                  value={sensorData.emfLevel}
-                  label="AETHER DENSITY"
-                  size={90}
-                  dangerZone={60}
-                  jitter={sensorData.emfLevel > 50}
-                />
-                <AnalogDial
-                  value={Math.min(100, sensorData.gyroscope.rotation * 20)}
-                  label="RESONANCE"
-                  size={90}
-                  dangerZone={70}
-                  jitter={sensorData.gyroscope.rotation > 2}
-                />
-                <AnalogDial
-                  value={Math.min(100, sensorData.accelerometer.vibration)}
-                  label="VIBRATION"
-                  size={90}
-                  dangerZone={50}
-                  jitter={sensorData.accelerometer.vibration > 30}
-                />
-              </View>
-
-              {/* Indicator lamps row */}
-              <View style={styles.lampsRow}>
-                <IndicatorLamp
-                  active={sensorData.emfLevel > 40}
-                  color={COLORS.bulbAmber}
-                  label="EMF"
-                  size={12}
-                />
-                <IndicatorLamp
-                  active={sensorData.gyroscope.rotation > 1}
-                  color={COLORS.bulbGreen}
-                  label="MOTION"
-                  size={12}
-                />
-                <IndicatorLamp
-                  active={sensorData.accelerometer.vibration > 20}
-                  color={COLORS.nixieOrange}
-                  label="TREMOR"
-                  size={12}
-                />
-                <IndicatorLamp
-                  active={sensorData.barometer.delta > 0.5}
-                  color={COLORS.bulbRed}
-                  label="PRESSURE"
-                  size={12}
-                />
-              </View>
-
-              {/* Anomaly meter */}
-              <View style={styles.anomalyMeter}>
-                <Text style={styles.anomalyLabel}>ANOMALY PROBABILITY</Text>
-                <View style={styles.meterTrack}>
-                  <View style={styles.meterMarkings}>
-                    {[0, 25, 50, 75, 100].map((mark) => (
-                      <View key={mark} style={styles.meterMark}>
-                        <View style={styles.markLine} />
-                        <Text style={styles.markText}>{mark}</Text>
-                      </View>
+            <View style={styles.topRow}>
+              {showEmf && (
+                <View style={[styles.crt, styles.emfPanel]}>
+                  <Text style={styles.panelTitle}>EMF LEVEL</Text>
+                  <View style={styles.barRow}>
+                    {Array.from({ length: 12 }).map((_, index) => (
+                      <View
+                        key={index}
+                        style={[
+                          styles.bar,
+                          {
+                            height: 10 + index * 3,
+                            backgroundColor:
+                              index < emfBars
+                                ? index > 8
+                                  ? '#FF4D4D'
+                                  : index > 5
+                                    ? '#FFAA00'
+                                    : GREEN
+                                : 'rgba(57,255,20,0.12)',
+                          },
+                        ]}
+                      />
                     ))}
                   </View>
-                  <View style={styles.meterBar}>
-                    <Animated.View
-                      style={[
-                        styles.meterFill,
-                        {
-                          width: `${sensorData.anomalyScore}%`,
-                          backgroundColor:
-                            sensorData.anomalyScore > 70
-                              ? COLORS.bulbRed
-                              : sensorData.anomalyScore > 40
-                              ? COLORS.bulbAmber
-                              : COLORS.bulbGreen,
-                        },
-                      ]}
-                    />
+                  <Text style={styles.bigReadout}>{deviationMg.toFixed(1)} mG</Text>
+                  <Text style={styles.smallReadout}>FIELD {totalFieldMg.toFixed(0)} mG</Text>
+                  <Text style={styles.statusReadout}>STATUS  {fieldStatus}</Text>
+                </View>
+              )}
+
+              {showEvp && (
+                <View style={[styles.crt, styles.evpPanel]}>
+                  <View style={styles.evpHeader}>
+                    <Text style={styles.panelTitle}>EVP AUDIO</Text>
+                    <Text style={styles.recText}>
+                      {spiritBox.isActive ? `REC ${formatTime(spiritBox.sessionDuration)}` : 'STANDBY'}
+                    </Text>
+                  </View>
+                  <WaveformDisplay
+                    samples={waveSamples}
+                    width={PANEL - 168}
+                    height={92}
+                    label=""
+                    status={spiritBox.isActive ? spiritBox.statusText : 'LISTENING OFF'}
+                  />
+                  <View style={styles.evpButtons}>
+                    <TouchableOpacity style={styles.greenButton} onPress={spiritBox.toggleActive}>
+                      <Text style={styles.greenButtonText}>{spiritBox.isActive ? 'STOP' : 'SCAN'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.greenButton}
+                      onPress={() => spiritBox.askQuestion(sensorData.anomalyScore)}
+                      disabled={!spiritBox.isActive}
+                    >
+                      <Text style={styles.greenButtonText}>{spiritBox.holding ? 'HOLD' : 'QUERY'}</Text>
+                    </TouchableOpacity>
                   </View>
                 </View>
-                <Text style={styles.anomalyValue}>{Math.round(sensorData.anomalyScore)}%</Text>
-              </View>
-
-              {/* Panel rivets */}
-              <View style={[styles.panelRivet, { top: 8, left: 8 }]} />
-              <View style={[styles.panelRivet, { top: 8, right: 8 }]} />
-              <View style={[styles.panelRivet, { bottom: 8, left: 8 }]} />
-              <View style={[styles.panelRivet, { bottom: 8, right: 8 }]} />
+              )}
             </View>
-          </View>
 
-          {/* Spirit Box module */}
-          <SpiritBoxPanel
-            state={spiritBox}
-            onToggle={spiritBox.toggleActive}
-            onAsk={() => spiritBox.askQuestion(sensorData.anomalyScore)}
-            onFrequencyChange={spiritBox.setFrequency}
-            onGainChange={spiritBox.setGain}
-            onPlayRecording={spiritBox.playLastRecording}
-          />
+            {showRadar && (
+              <View style={[styles.crt, styles.radarPanel]}>
+                <GhostRadar
+                  size={Math.min(PANEL - 48, 280)}
+                  heading={radar.heading}
+                  contacts={radar.contacts}
+                  sensitivity={sensitivity}
+                  signalPercent={signalPercent}
+                  active={sessionActive || spiritBox.isActive}
+                />
+              </View>
+            )}
 
-          {/* Control section */}
-          <View style={styles.controlSection}>
-            <View style={styles.controlPanel}>
-              {/* Session timer display */}
-              <View style={styles.timerDisplay}>
-                <Text style={styles.timerLabel}>SESSION</Text>
-                <View style={styles.nixieDisplay}>
-                  <Text style={styles.nixieText}>{formatTime(sessionTime)}</Text>
-                </View>
+            <View style={styles.modeRow}>
+              <View style={[styles.crt, styles.modePanel]}>
+                <Text style={styles.panelTitle}>DETECTION MODE</Text>
+                {(
+                  [
+                    ['emf-evp', 'EMF + EVP'],
+                    ['emf', 'EMF ONLY'],
+                    ['evp', 'EVP ONLY'],
+                    ['radar', 'GHOST RADAR'],
+                  ] as Array<[DetectionMode, string]>
+                ).map(([value, label]) => (
+                  <TouchableOpacity key={value} style={styles.modeItem} onPress={() => setMode(value)}>
+                    <View style={[styles.modeLamp, mode === value && styles.modeLampOn]} />
+                    <Text style={[styles.modeText, mode === value && styles.modeTextOn]}>{label}</Text>
+                  </TouchableOpacity>
+                ))}
               </View>
 
-              {/* Main power switch */}
-              <TouchableOpacity
-                style={[
-                  styles.powerSwitch,
-                  sessionActive && styles.powerSwitchActive,
-                ]}
-                onPress={handleToggleSession}
-              >
-                <View style={styles.switchLever}>
-                  <View style={[
-                    styles.leverKnob,
-                    sessionActive && styles.leverKnobActive
-                  ]} />
+              <View style={[styles.crt, styles.sensitivityPanel]}>
+                <Text style={styles.panelTitle}>SENSITIVITY</Text>
+                <Text style={styles.sensitivityValue}>{sensitivity}</Text>
+                <View style={styles.sensitivityButtons}>
+                  <TouchableOpacity
+                    style={styles.greenButton}
+                    onPress={() => setSensitivity((value) => Math.max(10, value - 8))}
+                  >
+                    <Text style={styles.greenButtonText}>LOW</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.greenButton}
+                    onPress={() => setSensitivity((value) => Math.min(100, value + 8))}
+                  >
+                    <Text style={styles.greenButtonText}>HIGH</Text>
+                  </TouchableOpacity>
                 </View>
-                <Text style={styles.switchLabel}>
-                  {sessionActive ? 'DISENGAGE' : 'ENGAGE'}
+              </View>
+            </View>
+
+            <View style={styles.bottomRow}>
+              <View style={[styles.crt, styles.analysisPanel]}>
+                <Text style={styles.panelTitle}>EVP ANALYSIS</Text>
+                <Text style={styles.possibleLabel}>POSSIBLE WORD</Text>
+                <Text style={styles.possibleWord}>
+                  {spiritBox.currentPhrase ? `"${spiritBox.currentPhrase}"` : '—'}
                 </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+              </View>
 
-          {/* Footer manufacturer plate */}
-          <View style={styles.footerPlate}>
-            <Text style={styles.footerText}>
-              "Tune the unseen. Observe the impossible."
-            </Text>
-            <View style={styles.footerDivider} />
-            <Text style={styles.manufacturerText}>
-              AETHERLOCK INSTRUMENTS LTD. • LONDON • EST. 1887
-            </Text>
+              <View style={[styles.crt, styles.fieldPanel]}>
+                <Text style={styles.panelTitle}>FIELD STRENGTH</Text>
+                <View style={styles.meterTrack}>
+                  <View style={[styles.meterFill, { width: `${Math.min(100, deviationMg * 8)}%` }]} />
+                </View>
+                <Text style={styles.statusReadout}>{fieldStatus}</Text>
+              </View>
+            </View>
+
+            <View style={styles.bottomRow}>
+              <View style={[styles.crt, styles.logPanel]}>
+                <Text style={styles.panelTitle}>LOG</Text>
+                {(logLines.length ? logLines : ['No session events yet']).map((line) => (
+                  <Text key={line} style={styles.logLine}>
+                    {line}
+                  </Text>
+                ))}
+                <Text style={styles.smallReadout}>
+                  MOON  {moon.name.toUpperCase()}  {moon.illumination}%
+                </Text>
+              </View>
+
+              <View style={[styles.crt, styles.powerPanel]}>
+                <Text style={styles.panelTitle}>POWER</Text>
+                <TouchableOpacity
+                  style={[styles.powerButton, sessionActive && styles.powerButtonOn]}
+                  onPress={handleToggleSession}
+                >
+                  <Ionicons name="power" size={28} color={sessionActive ? '#031203' : GREEN} />
+                </TouchableOpacity>
+                <Text style={styles.smallReadout}>{sessionActive ? formatTime(sessionTime) : 'OFF'}</Text>
+                <TouchableOpacity onPress={() => router.push('/history')}>
+                  <Text style={styles.archiveLink}>ARCHIVE</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -349,475 +294,262 @@ export default function InvestigationScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
-    backgroundColor: COLORS.backgroundDeep,
+    backgroundColor: '#120c08',
   },
-  leatherBackground: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: COLORS.leather,
-    opacity: 0.15,
-  },
-  leatherStitch: {
-    position: 'absolute',
-    top: 0,
-    left: 8,
-    right: 8,
-    bottom: 0,
-    borderWidth: 2,
-    borderColor: COLORS.leatherDark,
-    borderStyle: 'dashed',
-    opacity: 0.3,
-  },
-  safeArea: {
+  safe: {
     flex: 1,
   },
-  scrollView: {
-    flex: 1,
+  content: {
+    padding: 10,
+    alignItems: 'center',
   },
-  scrollContent: {
-    paddingBottom: 30,
+  chassis: {
+    width: PANEL,
+    backgroundColor: '#2a1a10',
+    borderWidth: 3,
+    borderColor: '#8a6230',
+    padding: 10,
+    gap: 8,
   },
-  // Nameplate styles
-  nameplateContainer: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingTop: 8,
+    gap: 8,
   },
-  archiveButton: {
-    width: 36,
-    height: 36,
-    backgroundColor: COLORS.brass,
-    borderRadius: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderTopColor: COLORS.brassHighlight,
-    borderLeftColor: COLORS.brassHighlight,
-    borderBottomColor: COLORS.brassShadow,
-    borderRightColor: COLORS.brassShadow,
-    marginRight: 10,
+  tube: {
+    width: 18,
+    height: 42,
+    borderRadius: 8,
+    backgroundColor: '#0d3b16',
+    borderWidth: 1,
+    borderColor: GREEN,
   },
   nameplate: {
     flex: 1,
-    backgroundColor: COLORS.brass,
-    borderRadius: 4,
-    padding: 3,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.5,
-    shadowRadius: 4,
-    elevation: 6,
-  },
-  nameplateInner: {
-    backgroundColor: COLORS.backgroundDeep,
-    borderRadius: 2,
+    borderWidth: 2,
+    borderColor: '#c9a227',
+    backgroundColor: '#1a100a',
     paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderTopColor: COLORS.brassShadow,
-    borderLeftColor: COLORS.brassShadow,
-    borderBottomColor: COLORS.brassEdge,
-    borderRightColor: COLORS.brassEdge,
+    alignItems: 'center',
   },
-  brandName: {
-    color: COLORS.brass,
-    fontSize: 20,
+  brand: {
+    color: '#e8d48a',
+    fontSize: 16,
     fontWeight: 'bold',
-    letterSpacing: 4,
-    textAlign: 'center',
-    textShadowColor: COLORS.brassShadow,
-    textShadowOffset: { width: 1, height: 1 },
-    textShadowRadius: 0,
+    letterSpacing: 1.2,
   },
-  modelRow: {
+  subBrand: {
+    color: '#c9a227',
+    fontSize: 9,
+    letterSpacing: 1.4,
     marginTop: 2,
   },
-  modelText: {
-    color: COLORS.labelTextDim,
-    fontSize: 7,
-    letterSpacing: 2,
-    textAlign: 'center',
-  },
-  serialText: {
-    color: COLORS.engraving,
-    fontSize: 6,
-    letterSpacing: 1,
-    textAlign: 'center',
-    marginTop: 4,
-  },
-  nameplateScrew: {
-    position: 'absolute',
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: COLORS.brass,
-    borderWidth: 1,
-    borderTopColor: COLORS.brassHighlight,
-    borderLeftColor: COLORS.brassHighlight,
-    borderBottomColor: COLORS.brassShadow,
-    borderRightColor: COLORS.brassShadow,
-  },
-  screwTL: { top: 6, left: 6 },
-  screwTR: { top: 6, right: 6 },
-  screwBL: { bottom: 6, left: 6 },
-  screwBR: { bottom: 6, right: 6 },
-  statusSection: {
-    marginLeft: 10,
-  },
-  // Viewport styles
-  viewportSection: {
-    paddingHorizontal: 12,
-    paddingTop: 12,
-  },
-  viewportOuter: {
-    backgroundColor: COLORS.brassShadow,
-    borderRadius: 8,
-    padding: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.6,
-    shadowRadius: 8,
-    elevation: 10,
-  },
-  viewportBezel: {
-    backgroundColor: COLORS.brass,
-    borderRadius: 6,
-    padding: 4,
-    borderWidth: 2,
-    borderTopColor: COLORS.brassHighlight,
-    borderLeftColor: COLORS.brassHighlight,
-    borderBottomColor: COLORS.brassShadow,
-    borderRightColor: COLORS.brassShadow,
-    overflow: 'hidden',
-  },
-  viewportLabel: {
-    position: 'absolute',
-    top: -1,
-    left: '50%',
-    transform: [{ translateX: -60 }],
-    backgroundColor: COLORS.brass,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 2,
-    zIndex: 10,
-  },
-  viewportLabelText: {
-    color: COLORS.backgroundDeep,
-    fontSize: 6,
-    fontWeight: 'bold',
-    letterSpacing: 1,
-  },
-  cornerBracket: {
-    position: 'absolute',
-    width: 20,
-    height: 20,
-  },
-  cornerTL: { top: 8, left: 8 },
-  cornerTR: { top: 8, right: 8 },
-  cornerBL: { bottom: 8, left: 8 },
-  cornerBR: { bottom: 8, right: 8 },
-  bracketH: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 12,
-    height: 2,
-    backgroundColor: COLORS.brassHighlight,
-  },
-  bracketV: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 2,
-    height: 12,
-    backgroundColor: COLORS.brassHighlight,
-  },
-  viewportBolt: {
-    position: 'absolute',
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: COLORS.brass,
-    borderWidth: 1,
-    borderTopColor: COLORS.brassHighlight,
-    borderLeftColor: COLORS.brassHighlight,
-    borderBottomColor: COLORS.brassShadow,
-    borderRightColor: COLORS.brassShadow,
-  },
-  // Instrument panel styles
-  instrumentPanel: {
-    paddingHorizontal: 12,
-    paddingTop: 12,
-  },
-  panelSurface: {
-    backgroundColor: COLORS.brass,
-    borderRadius: 6,
-    padding: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.5,
-    shadowRadius: 5,
-    elevation: 8,
-    borderWidth: 2,
-    borderTopColor: COLORS.brassHighlight,
-    borderLeftColor: COLORS.brassHighlight,
-    borderBottomColor: COLORS.brassShadow,
-    borderRightColor: COLORS.brassShadow,
-  },
-  panelLabel: {
-    alignSelf: 'center',
-    backgroundColor: COLORS.backgroundDeep,
-    paddingHorizontal: 16,
-    paddingVertical: 4,
-    borderRadius: 2,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: COLORS.brassShadow,
-  },
-  panelLabelText: {
-    color: COLORS.engraving,
-    fontSize: 8,
-    fontWeight: 'bold',
-    letterSpacing: 2,
-  },
-  dialsRow: {
+  topRow: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingVertical: 8,
-    backgroundColor: COLORS.backgroundDark,
-    borderRadius: 4,
-    marginHorizontal: 4,
-    borderWidth: 2,
-    borderTopColor: COLORS.brassShadow,
-    borderLeftColor: COLORS.brassShadow,
-    borderBottomColor: COLORS.brassEdge,
-    borderRightColor: COLORS.brassEdge,
+    gap: 8,
   },
-  lampsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingVertical: 12,
-    marginTop: 8,
-    backgroundColor: COLORS.backgroundDark,
-    borderRadius: 4,
-    marginHorizontal: 4,
-    borderWidth: 2,
-    borderTopColor: COLORS.brassShadow,
-    borderLeftColor: COLORS.brassShadow,
-    borderBottomColor: COLORS.brassEdge,
-    borderRightColor: COLORS.brassEdge,
+  crt: {
+    backgroundColor: '#031203',
+    borderWidth: 1,
+    borderColor: 'rgba(57,255,20,0.45)',
+    padding: 8,
   },
-  anomalyMeter: {
-    marginTop: 8,
-    marginHorizontal: 4,
-    backgroundColor: COLORS.backgroundDark,
-    borderRadius: 4,
-    padding: 10,
-    borderWidth: 2,
-    borderTopColor: COLORS.brassShadow,
-    borderLeftColor: COLORS.brassShadow,
-    borderBottomColor: COLORS.brassEdge,
-    borderRightColor: COLORS.brassEdge,
+  emfPanel: {
+    width: 132,
   },
-  anomalyLabel: {
-    color: COLORS.engraving,
-    fontSize: 8,
+  evpPanel: {
+    flex: 1,
+  },
+  panelTitle: {
+    color: GREEN,
+    fontSize: 10,
     fontWeight: 'bold',
-    letterSpacing: 1,
+    letterSpacing: 1.2,
     marginBottom: 6,
   },
-  meterTrack: {
-    position: 'relative',
-  },
-  meterMarkings: {
+  barRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
+    alignItems: 'flex-end',
+    gap: 3,
+    height: 48,
   },
-  meterMark: {
-    alignItems: 'center',
+  bar: {
+    width: 7,
   },
-  markLine: {
-    width: 1,
-    height: 4,
-    backgroundColor: COLORS.labelTextDim,
-  },
-  markText: {
-    color: COLORS.labelTextDim,
-    fontSize: 6,
-    marginTop: 2,
-  },
-  meterBar: {
-    height: 10,
-    backgroundColor: COLORS.backgroundDeep,
-    borderRadius: 2,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.5)',
-    borderLeftColor: 'rgba(0,0,0,0.3)',
-    borderBottomColor: COLORS.brassEdge,
-    borderRightColor: COLORS.brassEdge,
-  },
-  meterFill: {
-    height: '100%',
-    borderRadius: 1,
-    shadowColor: COLORS.bulbGreen,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
-    shadowRadius: 4,
-  },
-  anomalyValue: {
-    color: COLORS.labelText,
-    fontSize: 12,
+  bigReadout: {
+    color: GREEN,
+    fontSize: 22,
     fontWeight: 'bold',
-    textAlign: 'right',
-    marginTop: 4,
-  },
-  panelRivet: {
-    position: 'absolute',
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: COLORS.brassHighlight,
-    borderWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.3)',
-    borderBottomColor: COLORS.brassShadow,
-  },
-  // Control section styles
-  controlSection: {
-    paddingHorizontal: 12,
-    paddingTop: 12,
-  },
-  controlPanel: {
-    backgroundColor: COLORS.brass,
-    borderRadius: 6,
-    padding: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.5,
-    shadowRadius: 5,
-    elevation: 8,
-    borderWidth: 2,
-    borderTopColor: COLORS.brassHighlight,
-    borderLeftColor: COLORS.brassHighlight,
-    borderBottomColor: COLORS.brassShadow,
-    borderRightColor: COLORS.brassShadow,
-  },
-  timerDisplay: {
-    alignItems: 'center',
-  },
-  timerLabel: {
-    color: COLORS.backgroundDeep,
-    fontSize: 8,
-    fontWeight: 'bold',
-    letterSpacing: 1,
-    marginBottom: 4,
-  },
-  nixieDisplay: {
-    backgroundColor: COLORS.backgroundDeep,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 4,
-    borderWidth: 2,
-    borderTopColor: COLORS.brassShadow,
-    borderLeftColor: COLORS.brassShadow,
-    borderBottomColor: COLORS.brassEdge,
-    borderRightColor: COLORS.brassEdge,
-  },
-  nixieText: {
-    color: COLORS.nixieOrange,
-    fontSize: 24,
-    fontWeight: 'bold',
-    fontVariant: ['tabular-nums'],
-    textShadowColor: COLORS.nixieOrange,
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 8,
-  },
-  powerSwitch: {
-    backgroundColor: COLORS.backgroundDark,
-    borderRadius: 6,
-    padding: 8,
-    alignItems: 'center',
-    borderWidth: 3,
-    borderColor: COLORS.brassShadow,
-    minWidth: 100,
-  },
-  powerSwitchActive: {
-    borderColor: COLORS.bulbRed,
-    backgroundColor: 'rgba(255, 51, 51, 0.1)',
-  },
-  switchLever: {
-    width: 60,
-    height: 24,
-    backgroundColor: COLORS.iron,
-    borderRadius: 12,
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-    borderWidth: 1,
-    borderTopColor: COLORS.ironDark,
-    borderLeftColor: COLORS.ironDark,
-    borderBottomColor: COLORS.steel,
-    borderRightColor: COLORS.steel,
-  },
-  leverKnob: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: COLORS.brass,
-    borderWidth: 1,
-    borderTopColor: COLORS.brassHighlight,
-    borderLeftColor: COLORS.brassHighlight,
-    borderBottomColor: COLORS.brassShadow,
-    borderRightColor: COLORS.brassShadow,
-  },
-  leverKnobActive: {
-    alignSelf: 'flex-end',
-    backgroundColor: COLORS.bulbRed,
-    borderTopColor: '#FF6666',
-    borderBottomColor: '#880000',
-  },
-  switchLabel: {
-    color: COLORS.labelText,
-    fontSize: 9,
-    fontWeight: 'bold',
-    letterSpacing: 1,
     marginTop: 6,
   },
-  // Footer styles
-  footerPlate: {
-    marginHorizontal: 12,
-    marginTop: 16,
-    alignItems: 'center',
-    paddingVertical: 12,
-    backgroundColor: COLORS.brass,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderTopColor: COLORS.brassHighlight,
-    borderLeftColor: COLORS.brassHighlight,
-    borderBottomColor: COLORS.brassShadow,
-    borderRightColor: COLORS.brassShadow,
+  smallReadout: {
+    color: 'rgba(57,255,20,0.8)',
+    fontSize: 9,
+    marginTop: 3,
+    letterSpacing: 0.6,
   },
-  footerText: {
-    color: COLORS.backgroundDeep,
+  statusReadout: {
+    color: GREEN,
+    fontSize: 11,
+    marginTop: 4,
+    fontWeight: 'bold',
+  },
+  evpHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  recText: {
+    color: '#FF4D4D',
     fontSize: 10,
-    fontStyle: 'italic',
-    textAlign: 'center',
+    fontWeight: 'bold',
   },
-  footerDivider: {
-    width: 100,
-    height: 1,
-    backgroundColor: COLORS.brassShadow,
+  evpButtons: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  greenButton: {
+    borderWidth: 1,
+    borderColor: GREEN,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  greenButtonText: {
+    color: GREEN,
+    fontSize: 10,
+    fontWeight: 'bold',
+    letterSpacing: 1,
+  },
+  radarPanel: {
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  modeRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  modePanel: {
+    flex: 1,
+  },
+  sensitivityPanel: {
+    width: 132,
+    alignItems: 'center',
+  },
+  modeItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  modeLamp: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: GREEN,
+  },
+  modeLampOn: {
+    backgroundColor: GREEN,
+  },
+  modeText: {
+    color: 'rgba(57,255,20,0.55)',
+    fontSize: 11,
+  },
+  modeTextOn: {
+    color: GREEN,
+    fontWeight: 'bold',
+  },
+  sensitivityValue: {
+    color: GREEN,
+    fontSize: 28,
+    fontWeight: 'bold',
+    marginVertical: 8,
+  },
+  sensitivityButtons: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  cameraFlip: {
+    borderWidth: 2,
+    borderColor: '#c9a227',
+    backgroundColor: '#1a100a',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+  },
+  cameraFlipTitle: {
+    color: '#e8d48a',
+    fontSize: 12,
+    fontWeight: 'bold',
+    letterSpacing: 1.2,
+  },
+  cameraFlipText: {
+    color: '#39FF14',
+    fontSize: 10,
+    marginTop: 4,
+    letterSpacing: 0.6,
+  },
+  bottomRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  analysisPanel: {
+    flex: 1,
+  },
+  fieldPanel: {
+    width: 150,
+  },
+  possibleLabel: {
+    color: 'rgba(57,255,20,0.7)',
+    fontSize: 9,
+    letterSpacing: 1,
+  },
+  possibleWord: {
+    color: GREEN,
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginTop: 6,
+  },
+  meterTrack: {
+    height: 12,
+    backgroundColor: 'rgba(57,255,20,0.12)',
+    marginTop: 8,
+  },
+  meterFill: {
+    height: 12,
+    backgroundColor: GREEN,
+  },
+  logPanel: {
+    flex: 1,
+  },
+  logLine: {
+    color: GREEN,
+    fontSize: 10,
+    marginBottom: 3,
+  },
+  powerPanel: {
+    width: 110,
+    alignItems: 'center',
+  },
+  powerButton: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 2,
+    borderColor: GREEN,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginVertical: 6,
   },
-  manufacturerText: {
-    color: COLORS.brassShadow,
-    fontSize: 7,
+  powerButtonOn: {
+    backgroundColor: GREEN,
+  },
+  archiveLink: {
+    color: '#e8d48a',
+    fontSize: 10,
+    marginTop: 6,
     letterSpacing: 1,
-    textAlign: 'center',
   },
 });
