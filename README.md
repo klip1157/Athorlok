@@ -12,6 +12,8 @@ The field monitor holds the EMF, EVP, radar, and log tools. The SLS camera is a 
 
 On the phone, the camera screen tracks a humanoid body and draws the joints it finds. An empty view stays empty. Point it at a person to confirm the lock before treating any other outline as a finding.
 
+The field bulletin board is a separate screen for posting reports and replies. It needs the backend running, and a phone build needs `EXPO_PUBLIC_API_URL` set to that server. Board posts are reports to recheck.
+
 ## Install the standalone APK
 
 1. Download `aetherlock-standalone-apk` from the latest successful [Android Build Workflow](https://github.com/klip1157/Athorlok/actions/workflows/android_build.yml) run.

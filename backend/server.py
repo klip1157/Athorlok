@@ -6,7 +6,7 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import Dict, List, Optional
 import uuid
 from datetime import datetime
 
@@ -56,6 +56,86 @@ class StatusCheck(BaseModel):
 class StatusCheckCreate(BaseModel):
     client_name: str
 
+class BoardReplyCreate(BaseModel):
+    author: str
+    body: str
+
+class BoardPostCreate(BaseModel):
+    author: str
+    title: str
+    location: str = ""
+    body: str
+
+class BoardReply(BaseModel):
+    id: str
+    author: str
+    body: str
+    created_at: datetime
+
+class BoardPost(BaseModel):
+    id: str
+    author: str
+    title: str
+    location: str
+    body: str
+    created_at: datetime
+    replies: List[BoardReply] = []
+
+# Used when MongoDB is not configured, so the board can still be tried locally.
+memory_posts: List[Dict] = []
+
+
+def serialize_post(document: Dict) -> BoardPost:
+    replies = [
+        BoardReply(
+            id=reply["id"],
+            author=reply["author"],
+            body=reply["body"],
+            created_at=reply["created_at"],
+        )
+        for reply in document.get("replies", [])
+    ]
+    return BoardPost(
+        id=document["id"],
+        author=document["author"],
+        title=document["title"],
+        location=document.get("location", ""),
+        body=document["body"],
+        created_at=document["created_at"],
+        replies=replies,
+    )
+
+
+async def load_posts() -> List[Dict]:
+    if db is None:
+        return list(memory_posts)
+    documents = await db.board_posts.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    return documents
+
+
+async def save_post(document: Dict) -> None:
+    if db is None:
+        memory_posts.insert(0, document)
+        return
+    await db.board_posts.insert_one(document)
+
+
+async def find_post(post_id: str) -> Optional[Dict]:
+    if db is None:
+        return next((post for post in memory_posts if post["id"] == post_id), None)
+    return await db.board_posts.find_one({"id": post_id}, {"_id": 0})
+
+
+async def replace_post(document: Dict) -> None:
+    if db is None:
+        for index, post in enumerate(memory_posts):
+            if post["id"] == document["id"]:
+                memory_posts[index] = document
+                return
+        memory_posts.insert(0, document)
+        return
+    await db.board_posts.replace_one({"id": document["id"]}, document, upsert=True)
+
 # Add your routes to the router instead of directly to app
 @api_router.get("/")
 async def root():
@@ -77,6 +157,59 @@ async def get_status_checks():
     database = require_db()
     status_checks = await database.status_checks.find().to_list(1000)
     return [StatusCheck(**status_check) for status_check in status_checks]
+
+@api_router.get("/board", response_model=List[BoardPost])
+async def list_board_posts():
+    posts = await load_posts()
+    posts.sort(key=lambda post: post["created_at"], reverse=True)
+    return [serialize_post(post) for post in posts]
+
+@api_router.post("/board", response_model=BoardPost)
+async def create_board_post(input: BoardPostCreate):
+    title = input.title.strip()
+    body = input.body.strip()
+    author = input.author.strip() or "Investigator"
+    if not title or not body:
+        raise HTTPException(status_code=400, detail="A post needs a title and notes.")
+    document = {
+        "id": str(uuid.uuid4()),
+        "author": author,
+        "title": title,
+        "location": input.location.strip(),
+        "body": body,
+        "created_at": datetime.utcnow(),
+        "replies": [],
+    }
+    await save_post(document)
+    return serialize_post(document)
+
+@api_router.get("/board/{post_id}", response_model=BoardPost)
+async def get_board_post(post_id: str):
+    document = await find_post(post_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="That board post was not found.")
+    return serialize_post(document)
+
+@api_router.post("/board/{post_id}/replies", response_model=BoardPost)
+async def reply_to_board_post(post_id: str, input: BoardReplyCreate):
+    document = await find_post(post_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="That board post was not found.")
+    body = input.body.strip()
+    if not body:
+        raise HTTPException(status_code=400, detail="A reply needs notes.")
+    document = dict(document)
+    document["replies"] = list(document.get("replies", []))
+    document["replies"].append(
+        {
+            "id": str(uuid.uuid4()),
+            "author": input.author.strip() or "Investigator",
+            "body": body,
+            "created_at": datetime.utcnow(),
+        }
+    )
+    await replace_post(document)
+    return serialize_post(document)
 
 # Include the router in the main app
 app.include_router(api_router)
