@@ -25,9 +25,39 @@ export default function SessionHistoryScreen() {
     loadSessions();
   }, []);
 
+  const confirmAction = (
+    title: string,
+    message: string,
+    confirmLabel: string,
+    onConfirm: () => void
+  ) => {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
+        onConfirm();
+      }
+      return;
+    }
+
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: confirmLabel, style: 'destructive', onPress: onConfirm },
+    ]);
+  };
+
   const handleShare = async (session: Session) => {
     try {
       const text = exportSessionAsText(session);
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined') {
+        if (navigator.share) {
+          await navigator.share({ title: 'AETHERLOCK Session Log', text });
+          return;
+        }
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          window.alert('Session log copied to the clipboard.');
+          return;
+        }
+      }
       await Share.share({
         message: text,
         title: 'AETHERLOCK Session Log',
@@ -38,32 +68,20 @@ export default function SessionHistoryScreen() {
   };
 
   const handleDelete = (sessionId: string) => {
-    Alert.alert(
+    confirmAction(
       'Delete Session',
       'Are you sure you want to delete this session log?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => deleteSession(sessionId),
-        },
-      ]
+      'Delete',
+      () => deleteSession(sessionId)
     );
   };
 
   const handleClearAll = () => {
-    Alert.alert(
+    confirmAction(
       'Clear All Sessions',
       'This will permanently delete all session logs. Are you sure?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear All',
-          style: 'destructive',
-          onPress: clearAllSessions,
-        },
-      ]
+      'Clear All',
+      clearAllSessions
     );
   };
 

@@ -61,6 +61,15 @@ export const COLORS = {
   signalStable: '#FFAA00',
   signalPartial: '#39FF14',
   signalLow: '#FF3333',
+
+  // Aliases used by screens and overlays
+  amber: '#FFAA00',
+  signalAmber: '#FFAA00',
+  signalGreen: '#39FF14',
+  signalRed: '#FF3333',
+  textPrimary: '#C4B59B',
+  textSecondary: '#7A6F5F',
+  oxidized: '#4A766E',
 };
 
 export const GRADIENTS = {

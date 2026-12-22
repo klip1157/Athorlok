@@ -62,7 +62,7 @@ function Rivet({ size = 8, x, y }: { size?: number; x: number; y: number }) {
   );
 }
 
-export function RealisticBrassFrame({ 
+export function BrassFrame({
   children, 
   style, 
   variant = 'panel',
@@ -266,4 +266,5 @@ const styles = StyleSheet.create({
   },
 });
 
-export default RealisticBrassFrame;
+export { BrassFrame as RealisticBrassFrame };
+export default BrassFrame;
