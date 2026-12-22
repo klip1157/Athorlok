@@ -1,22 +1,19 @@
 # AETHERLOCK
 
-Expo / React Native client for the AETHERLOCK investigation app.
+Android investigation app built with Expo.
 
-## Run locally
+## Easiest way to run it
+
+1. Install Expo Go on your Android phone.
+2. From this folder:
 
 ```bash
 yarn install
-yarn web
+yarn start
 ```
 
-Open [http://localhost:8081](http://localhost:8081).
+3. Scan the QR code with Expo Go.
 
-Other useful commands:
+If the phone cannot reach this computer, run `yarn start --tunnel`.
 
-```bash
-yarn start       # Expo dev server
-yarn typecheck   # TypeScript check
-yarn build       # Static web export to dist/
-```
-
-See the repository root `README.md` for full setup notes, including the optional backend.
+See the repository root `README.md` for APK builds and the optional backend.

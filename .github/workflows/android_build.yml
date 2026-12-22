@@ -1,9 +1,12 @@
 name: Android Build Workflow
-on: [push, workflow_dispatch]
+on: [push, pull_request, workflow_dispatch]
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -13,22 +16,26 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          # Caching is removed to stop the "No file matched" error
 
-      - name: Check Folder Structure
-        run: ls -R # This will list your files in the log so we can see the path
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
 
-      - name: Create Gradle Wrapper
-        run: gradle wrapper
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
 
-      - name: Grant Execute Permission
-        run: chmod +x gradlew
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --non-interactive
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        working-directory: frontend/android
+        run: ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: my-app-apk
-          path: "**/build/outputs/apk/debug/*.apk" # Look in all folders for the APK
+          name: aetherlock-debug-apk
+          path: frontend/android/app/build/outputs/apk/debug/*.apk

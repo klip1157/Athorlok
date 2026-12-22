@@ -6,6 +6,8 @@
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
+    "prebuild:android": "expo prebuild --platform android",
+    "apk": "CI=1 expo prebuild --platform android && cd android && ./gradlew assembleDebug",
     "ios": "expo start --ios",
     "web": "expo start --web",
     "build": "expo export --platform web",
