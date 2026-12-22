@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { View, StyleSheet } from 'react-native';
 import { COLORS } from '../src/constants/theme';
 import { StartupDisclaimer } from '../src/components/StartupDisclaimer';
+import { InvestigationProvider } from '../src/context/InvestigationContext';
 
 export default function RootLayout() {
   const [accepted, setAccepted] = useState(false);
@@ -12,13 +13,15 @@ export default function RootLayout() {
     <View style={styles.container}>
       <StatusBar style="light" />
       {accepted ? (
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: COLORS.backgroundDark },
-            animation: 'fade',
-          }}
-        />
+        <InvestigationProvider>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: COLORS.backgroundDark },
+              animation: 'fade',
+            }}
+          />
+        </InvestigationProvider>
       ) : (
         <StartupDisclaimer onAccept={() => setAccepted(true)} />
       )}
