@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { createContext, useContext, useMemo, useState } from 'react';
 import { View, Image, StyleSheet, LayoutChangeEvent, ViewStyle } from 'react-native';
 
 const PANEL = require('../../assets/images/field-monitor.jpg');
 const IMAGE_RATIO = 1024 / 576;
+const ScaleContext = createContext(1);
 
 type InstrumentStageProps = {
   children: React.ReactNode;
@@ -17,20 +18,24 @@ type SlotProps = {
   style?: ViewStyle;
 };
 
+export function useInstrumentScale() {
+  return useContext(ScaleContext);
+}
+
 export function InstrumentStage({ children }: InstrumentStageProps) {
   const [box, setBox] = useState({ width: 0, height: 0 });
 
   const frame = useMemo(() => {
-    if (!box.width || !box.height) return { width: 0, height: 0, left: 0, top: 0 };
+    if (!box.width || !box.height) return { width: 0, height: 0, left: 0, top: 0, scale: 1 };
     const boxRatio = box.width / box.height;
     if (boxRatio > IMAGE_RATIO) {
       const height = box.height;
       const width = height * IMAGE_RATIO;
-      return { width, height, left: (box.width - width) / 2, top: 0 };
+      return { width, height, left: (box.width - width) / 2, top: 0, scale: width / 1024 };
     }
     const width = box.width;
     const height = width / IMAGE_RATIO;
-    return { width, height, left: 0, top: (box.height - height) / 2 };
+    return { width, height, left: 0, top: (box.height - height) / 2, scale: width / 1024 };
   }, [box.height, box.width]);
 
   const onLayout = (event: LayoutChangeEvent) => {
@@ -41,9 +46,16 @@ export function InstrumentStage({ children }: InstrumentStageProps) {
   return (
     <View style={styles.stage} onLayout={onLayout}>
       {frame.width > 0 && (
-        <View style={[styles.frame, frame]}>
+        <View
+          style={[
+            styles.frame,
+            { width: frame.width, height: frame.height, left: frame.left, top: frame.top },
+          ]}
+        >
           <Image source={PANEL} style={styles.image} resizeMode="stretch" />
-          <View style={StyleSheet.absoluteFill}>{children}</View>
+          <ScaleContext.Provider value={frame.scale}>
+            <View style={StyleSheet.absoluteFill}>{children}</View>
+          </ScaleContext.Provider>
         </View>
       )}
     </View>

@@ -105,7 +105,7 @@ export function GhostRadar({
         </>
       )}
       {compact && (
-        <Text style={styles.compactSignal}>
+        <Text style={[styles.compactSignal, { fontSize: Math.max(11, size * 0.07) }]}>
           {heading == null ? 'NO HDG' : `${Math.round(heading)}°`}  {Math.round(signalPercent)}%
         </Text>
       )}

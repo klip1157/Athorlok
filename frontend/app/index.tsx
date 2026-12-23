@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { GhostRadar } from '../src/components/GhostRadar';
 import { WaveformDisplay } from '../src/components/WaveformDisplay';
-import { InstrumentSlot, InstrumentStage } from '../src/components/InstrumentStage';
+import { InstrumentSlot, InstrumentStage, useInstrumentScale } from '../src/components/InstrumentStage';
 import { useInvestigation } from '../src/context/InvestigationContext';
 import { useRadarSurvey } from '../src/hooks/useRadarSurvey';
 import { useSessionLog } from '../src/hooks/useSessionLog';
@@ -90,155 +90,243 @@ export default function InvestigationScreen() {
     <View style={styles.screen}>
       <SafeAreaView style={styles.safe}>
         <InstrumentStage>
-          <InstrumentSlot x={8.2} y={22.6} w={14.2} h={21.6} style={styles.cover}>
-            <Text style={styles.slotLabel}>EMF LEVEL</Text>
-            <View style={styles.barRow}>
-              {Array.from({ length: 12 }).map((_, index) => (
-                <View
-                  key={index}
-                  style={[
-                    styles.bar,
-                    {
-                      height: 8 + index * 2,
-                      backgroundColor:
-                        index < emfBars
-                          ? index > 8
-                            ? '#FF4D4D'
-                            : index > 5
-                              ? '#FFAA00'
-                              : GREEN
-                          : 'rgba(57,255,20,0.12)',
-                    },
-                  ]}
-                />
-              ))}
-            </View>
-            <Text style={styles.bigReadout}>{deviationMg.toFixed(1)} mG</Text>
-            <Text style={styles.smallReadout}>STATUS {fieldStatus}</Text>
-          </InstrumentSlot>
-
-          <InstrumentSlot x={8.2} y={44.6} w={14.2} h={21.6} style={styles.cover}>
-            <Text style={styles.slotLabel}>SPECTRUM</Text>
-            <View style={styles.spectrumRow}>
-              {waveSamples.slice(-14).map((sample, index) => (
-                <View key={index} style={[styles.spectrumBar, { height: 4 + Math.abs(sample) * 22 }]} />
-              ))}
-            </View>
-          </InstrumentSlot>
-
-          <InstrumentSlot x={23.4} y={21.6} w={28.8} h={42.2} style={styles.cover}>
-            <View style={styles.evpHeader}>
-              <Text style={styles.slotLabel}>EVP AUDIO</Text>
-              <Text style={styles.recText}>
-                {spiritBox.isActive ? `REC ${formatTime(spiritBox.sessionDuration)}` : 'STANDBY'}
-              </Text>
-            </View>
-            <WaveformDisplay
-              samples={waveSamples}
-              width={250}
-              height={88}
-              label=""
-              status={spiritBox.isActive ? spiritBox.statusText : 'LISTENING OFF'}
-            />
-            <View style={styles.evpButtons}>
-              <TouchableOpacity style={styles.greenButton} onPress={spiritBox.toggleActive}>
-                <Text style={styles.greenButtonText}>{spiritBox.isActive ? 'STOP' : 'SCAN'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.greenButton}
-                onPress={() => spiritBox.askQuestion(sensorData.anomalyScore)}
-                disabled={!spiritBox.isActive}
-              >
-                <Text style={styles.greenButtonText}>{spiritBox.holding ? 'HOLD' : 'QUERY'}</Text>
-              </TouchableOpacity>
-            </View>
-          </InstrumentSlot>
-
-          <InstrumentSlot x={52.8} y={21.6} w={26.0} h={44.8} style={styles.cover}>
-            <GhostRadar
-              size={168}
-              heading={radar.heading}
-              contacts={radar.contacts}
-              sensitivity={sensitivity}
-              signalPercent={signalPercent}
-              active={sessionActive || spiritBox.isActive}
-              compact
-            />
-          </InstrumentSlot>
-
-          <InstrumentSlot x={80.0} y={22.6} w={15.4} h={19.6} style={styles.cover}>
-            {(
-              [
-                ['emf-evp', 'EMF + EVP'],
-                ['emf', 'EMF ONLY'],
-                ['evp', 'EVP ONLY'],
-                ['radar', 'GHOST RADAR'],
-              ] as Array<[DetectionMode, string]>
-            ).map(([value, label]) => (
-              <TouchableOpacity key={value} style={styles.modeItem} onPress={() => setMode(value)}>
-                <View style={[styles.modeLamp, mode === value && styles.modeLampOn]} />
-                <Text style={[styles.modeText, mode === value && styles.modeTextOn]}>{label}</Text>
-              </TouchableOpacity>
-            ))}
-          </InstrumentSlot>
-
-          <InstrumentSlot x={80.0} y={42.6} w={15.4} h={19.4} style={styles.cover}>
-            <Text style={styles.slotLabel}>SENSITIVITY</Text>
-            <Text style={styles.sensitivityValue}>{sensitivity}</Text>
-            <View style={styles.evpButtons}>
-              <TouchableOpacity
-                style={styles.greenButton}
-                onPress={() => setSensitivity((value) => Math.max(10, value - 8))}
-              >
-                <Text style={styles.greenButtonText}>LOW</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.greenButton}
-                onPress={() => setSensitivity((value) => Math.min(100, value + 8))}
-              >
-                <Text style={styles.greenButtonText}>HIGH</Text>
-              </TouchableOpacity>
-            </View>
-          </InstrumentSlot>
-
-          <InstrumentSlot x={8.4} y={66.4} w={24.4} h={27.2} style={styles.cover}>
-            <Text style={styles.slotLabel}>EVP ANALYSIS</Text>
-            <Text style={styles.smallReadout}>POSSIBLE WORD</Text>
-            <Text style={styles.possibleWord}>
-              {spiritBox.currentPhrase ? `"${spiritBox.currentPhrase}"` : '—'}
-            </Text>
-          </InstrumentSlot>
-
-          <InstrumentSlot x={34.4} y={65.6} w={30.2} h={28.0} style={styles.cover}>
-            <Text style={styles.slotLabel}>FIELD STRENGTH</Text>
-            <Text style={styles.bigReadout}>{deviationMg.toFixed(1)}</Text>
-            <Text style={styles.smallReadout}>{fieldStatus}</Text>
-          </InstrumentSlot>
-
-          <InstrumentSlot x={64.8} y={66.4} w={18.2} h={27.2} style={styles.cover}>
-            <Text style={styles.slotLabel}>LOG</Text>
-            {(logLines.length ? logLines : ['No session events yet']).map((line) => (
-              <Text key={line} style={styles.logLine} numberOfLines={1}>
-                {line}
-              </Text>
-            ))}
-          </InstrumentSlot>
-
-          <InstrumentSlot x={83.4} y={66.4} w={12.4} h={27.2} style={styles.cover}>
-            <TouchableOpacity style={styles.powerHit} onPress={handleToggleSession}>
-              <Text style={styles.slotLabel}>POWER</Text>
-              <Text style={styles.smallReadout}>{sessionActive ? formatTime(sessionTime) : 'OFF'}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push('/camera')}>
-              <Text style={styles.linkText}>CAMERA</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push('/history')}>
-              <Text style={styles.linkText}>ARCHIVE</Text>
-            </TouchableOpacity>
-          </InstrumentSlot>
+          <FieldMonitorFace
+            mode={mode}
+            setMode={setMode}
+            sensitivity={sensitivity}
+            setSensitivity={setSensitivity}
+            waveSamples={waveSamples}
+            sessionActive={sessionActive}
+            sessionTime={sessionTime}
+            emfBars={emfBars}
+            fieldStatus={fieldStatus}
+            signalPercent={signalPercent}
+            logLines={logLines}
+            deviationMg={deviationMg}
+            radar={radar}
+            spiritBox={spiritBox}
+            sensorData={sensorData}
+            formatTime={formatTime}
+            onToggleSession={handleToggleSession}
+            onOpenCamera={() => router.push('/camera')}
+            onOpenArchive={() => router.push('/history')}
+          />
         </InstrumentStage>
       </SafeAreaView>
     </View>
+  );
+}
+
+type FieldMonitorFaceProps = {
+  mode: DetectionMode;
+  setMode: (mode: DetectionMode) => void;
+  sensitivity: number;
+  setSensitivity: React.Dispatch<React.SetStateAction<number>>;
+  waveSamples: number[];
+  sessionActive: boolean;
+  sessionTime: number;
+  emfBars: number;
+  fieldStatus: string;
+  signalPercent: number;
+  logLines: string[];
+  deviationMg: number;
+  radar: ReturnType<typeof useRadarSurvey>;
+  spiritBox: ReturnType<typeof useInvestigation>['spiritBox'];
+  sensorData: ReturnType<typeof useInvestigation>['sensorData'];
+  formatTime: (seconds: number) => string;
+  onToggleSession: () => void;
+  onOpenCamera: () => void;
+  onOpenArchive: () => void;
+};
+
+function FieldMonitorFace({
+  mode,
+  setMode,
+  sensitivity,
+  setSensitivity,
+  waveSamples,
+  sessionActive,
+  sessionTime,
+  emfBars,
+  fieldStatus,
+  signalPercent,
+  logLines,
+  deviationMg,
+  radar,
+  spiritBox,
+  sensorData,
+  formatTime,
+  onToggleSession,
+  onOpenCamera,
+  onOpenArchive,
+}: FieldMonitorFaceProps) {
+  const scale = useInstrumentScale();
+  const label = Math.max(10, Math.min(13, 16 * scale));
+  const small = Math.max(10, Math.min(12, 14 * scale));
+  const readout = Math.max(15, Math.min(22, 26 * scale));
+  const radarSize = Math.max(96, Math.round(1024 * scale * 0.18));
+  const waveWidth = Math.max(140, Math.round(1024 * scale * 0.24));
+  const waveHeight = Math.max(44, Math.round(576 * scale * 0.12));
+  const barScale = Math.max(0.9, Math.min(1.25, scale * 1.5));
+
+  return (
+    <>
+      <InstrumentSlot x={8.2} y={22.6} w={14.2} h={21.6} style={styles.cover}>
+        <Text style={[styles.slotLabel, { fontSize: label }]} numberOfLines={1} adjustsFontSizeToFit>EMF LEVEL</Text>
+        <View style={[styles.barRow, { height: 22 * barScale }]}>
+          {Array.from({ length: 12 }).map((_, index) => (
+            <View
+              key={index}
+              style={[
+                styles.bar,
+                {
+                  width: Math.max(5, 7 * barScale),
+                  height: (4 + index * 1.4) * barScale,
+                  backgroundColor:
+                    index < emfBars
+                      ? index > 8
+                        ? '#FF4D4D'
+                        : index > 5
+                          ? '#FFAA00'
+                          : GREEN
+                      : 'rgba(57,255,20,0.12)',
+                },
+              ]}
+            />
+          ))}
+        </View>
+        <Text style={[styles.bigReadout, { fontSize: readout }]} numberOfLines={1} adjustsFontSizeToFit>{deviationMg.toFixed(1)} mG</Text>
+        <Text style={[styles.smallReadout, { fontSize: small }]} numberOfLines={1}>{fieldStatus}</Text>
+      </InstrumentSlot>
+
+      <InstrumentSlot x={8.2} y={44.6} w={14.2} h={21.6} style={styles.cover}>
+        <Text style={[styles.slotLabel, { fontSize: label }]}>SPECTRUM</Text>
+        <View style={[styles.spectrumRow, { height: 28 * barScale }]}>
+          {waveSamples.slice(-14).map((sample, index) => (
+            <View
+              key={index}
+              style={[
+                styles.spectrumBar,
+                { width: Math.max(4, 6 * barScale), height: (4 + Math.abs(sample) * 22) * barScale },
+              ]}
+            />
+          ))}
+        </View>
+      </InstrumentSlot>
+
+      <InstrumentSlot x={23.4} y={21.6} w={28.8} h={42.2} style={styles.cover}>
+        <View style={styles.evpHeader}>
+          <Text style={[styles.slotLabel, { fontSize: label }]}>EVP AUDIO</Text>
+          <Text style={[styles.recText, { fontSize: small }]}>
+            {spiritBox.isActive ? `REC ${formatTime(spiritBox.sessionDuration)}` : 'STANDBY'}
+          </Text>
+        </View>
+        <WaveformDisplay
+          samples={waveSamples}
+          width={waveWidth}
+          height={waveHeight}
+          label=""
+          status={spiritBox.isActive ? spiritBox.statusText : 'LISTENING OFF'}
+        />
+        <View style={styles.evpButtons}>
+          <TouchableOpacity style={styles.greenButton} onPress={spiritBox.toggleActive}>
+            <Text style={[styles.greenButtonText, { fontSize: small }]}>{spiritBox.isActive ? 'STOP' : 'SCAN'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.greenButton}
+            onPress={() => spiritBox.askQuestion(sensorData.anomalyScore)}
+            disabled={!spiritBox.isActive}
+          >
+            <Text style={[styles.greenButtonText, { fontSize: small }]}>{spiritBox.holding ? 'HOLD' : 'QUERY'}</Text>
+          </TouchableOpacity>
+        </View>
+      </InstrumentSlot>
+
+      <InstrumentSlot x={52.8} y={21.6} w={26.0} h={44.8} style={styles.cover}>
+        <GhostRadar
+          size={radarSize}
+          heading={radar.heading}
+          contacts={radar.contacts}
+          sensitivity={sensitivity}
+          signalPercent={signalPercent}
+          active={sessionActive || spiritBox.isActive}
+          compact
+        />
+      </InstrumentSlot>
+
+      <InstrumentSlot x={80.0} y={22.6} w={15.4} h={19.6} style={styles.cover}>
+        {(
+          [
+            ['emf-evp', 'EMF + EVP'],
+            ['emf', 'EMF ONLY'],
+            ['evp', 'EVP ONLY'],
+            ['radar', 'GHOST RADAR'],
+          ] as Array<[DetectionMode, string]>
+        ).map(([value, text]) => (
+          <TouchableOpacity key={value} style={styles.modeItem} onPress={() => setMode(value)}>
+            <View style={[styles.modeLamp, mode === value && styles.modeLampOn]} />
+            <Text style={[styles.modeText, mode === value && styles.modeTextOn, { fontSize: small }]}>{text}</Text>
+          </TouchableOpacity>
+        ))}
+      </InstrumentSlot>
+
+      <InstrumentSlot x={80.0} y={42.6} w={15.4} h={19.4} style={styles.cover}>
+        <Text style={[styles.slotLabel, { fontSize: label }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>SENSITIVITY</Text>
+        <Text style={[styles.sensitivityValue, { fontSize: readout }]}>{sensitivity}</Text>
+        <View style={styles.evpButtons}>
+          <TouchableOpacity
+            style={styles.greenButton}
+            onPress={() => setSensitivity((value) => Math.max(10, value - 8))}
+          >
+            <Text style={[styles.greenButtonText, { fontSize: small }]}>LOW</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.greenButton}
+            onPress={() => setSensitivity((value) => Math.min(100, value + 8))}
+          >
+            <Text style={[styles.greenButtonText, { fontSize: small }]}>HIGH</Text>
+          </TouchableOpacity>
+        </View>
+      </InstrumentSlot>
+
+      <InstrumentSlot x={8.4} y={66.4} w={24.4} h={27.2} style={styles.cover}>
+        <Text style={[styles.slotLabel, { fontSize: label }]}>EVP ANALYSIS</Text>
+        <Text style={[styles.smallReadout, { fontSize: small }]}>POSSIBLE WORD</Text>
+        <Text style={[styles.possibleWord, { fontSize: Math.max(16, 24 * scale) }]}>
+          {spiritBox.currentPhrase ? `"${spiritBox.currentPhrase}"` : '—'}
+        </Text>
+      </InstrumentSlot>
+
+      <InstrumentSlot x={34.4} y={65.6} w={30.2} h={28.0} style={styles.cover}>
+        <Text style={[styles.slotLabel, { fontSize: label }]}>FIELD STRENGTH</Text>
+        <Text style={[styles.bigReadout, { fontSize: readout }]}>{deviationMg.toFixed(1)}</Text>
+        <Text style={[styles.smallReadout, { fontSize: small }]}>{fieldStatus}</Text>
+      </InstrumentSlot>
+
+      <InstrumentSlot x={64.8} y={66.4} w={18.2} h={27.2} style={styles.cover}>
+        <Text style={[styles.slotLabel, { fontSize: label }]}>LOG</Text>
+        {(logLines.length ? logLines : ['No session events yet']).map((line) => (
+          <Text key={line} style={[styles.logLine, { fontSize: Math.max(10, Math.min(13, 14 * scale)) }]} numberOfLines={1}>
+            {line}
+          </Text>
+        ))}
+      </InstrumentSlot>
+
+      <InstrumentSlot x={83.4} y={66.4} w={12.4} h={27.2} style={styles.cover}>
+        <TouchableOpacity style={styles.powerHit} onPress={onToggleSession}>
+          <Text style={[styles.slotLabel, { fontSize: label }]}>POWER</Text>
+          <Text style={[styles.smallReadout, { fontSize: small }]}>
+            {sessionActive ? formatTime(sessionTime) : 'OFF'}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.slotButton} onPress={onOpenCamera}>
+          <Text style={[styles.linkText, { fontSize: small }]}>CAMERA</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.slotButton} onPress={onOpenArchive}>
+          <Text style={[styles.linkText, { fontSize: small }]}>ARCHIVE</Text>
+        </TouchableOpacity>
+      </InstrumentSlot>
+    </>
   );
 }
 
@@ -247,11 +335,10 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   cover: {
     backgroundColor: '#020c04',
-    padding: 4,
+    padding: 2,
   },
   slotLabel: {
     color: GREEN,
-    fontSize: 9,
     fontWeight: 'bold',
     letterSpacing: 0.8,
   },
@@ -259,53 +346,56 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 2,
-    height: 34,
     marginTop: 4,
   },
-  bar: { width: 6 },
+  bar: {},
   bigReadout: {
     color: GREEN,
-    fontSize: 16,
     fontWeight: 'bold',
     marginTop: 2,
   },
   smallReadout: {
     color: 'rgba(57,255,20,0.85)',
-    fontSize: 8,
     marginTop: 1,
   },
   spectrumRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 2,
-    height: 28,
     marginTop: 4,
   },
-  spectrumBar: { width: 5, backgroundColor: GREEN },
+  spectrumBar: { backgroundColor: GREEN },
   evpHeader: { flexDirection: 'row', justifyContent: 'space-between' },
-  recText: { color: '#FF4D4D', fontSize: 8, fontWeight: 'bold' },
+  recText: { color: '#FF4D4D', fontWeight: 'bold' },
   evpButtons: { flexDirection: 'row', gap: 6, marginTop: 4 },
   greenButton: {
     borderWidth: 1,
     borderColor: GREEN,
-    paddingVertical: 3,
-    paddingHorizontal: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
   },
-  greenButtonText: { color: GREEN, fontSize: 8, fontWeight: 'bold' },
-  modeItem: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
+  greenButtonText: { color: GREEN, fontWeight: 'bold' },
+  modeItem: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
   modeLamp: {
-    width: 7,
-    height: 7,
+    width: 8,
+    height: 8,
     borderRadius: 4,
     borderWidth: 1,
     borderColor: GREEN,
   },
   modeLampOn: { backgroundColor: GREEN },
-  modeText: { color: 'rgba(57,255,20,0.55)', fontSize: 8 },
+  modeText: { color: 'rgba(57,255,20,0.55)' },
   modeTextOn: { color: GREEN, fontWeight: 'bold' },
-  sensitivityValue: { color: GREEN, fontSize: 16, fontWeight: 'bold', marginTop: 2 },
-  possibleWord: { color: GREEN, fontSize: 14, fontWeight: 'bold', marginTop: 4 },
-  logLine: { color: GREEN, fontSize: 7, marginTop: 2 },
+  sensitivityValue: { color: GREEN, fontWeight: 'bold', marginTop: 2 },
+  possibleWord: { color: GREEN, fontWeight: 'bold', marginTop: 4 },
+  logLine: { color: GREEN, marginTop: 2 },
   powerHit: { marginBottom: 4 },
-  linkText: { color: '#e8d48a', fontSize: 8, marginTop: 3, fontWeight: 'bold' },
+  linkText: { color: '#e8d48a', fontWeight: 'bold' },
+  slotButton: {
+    marginTop: 3,
+    borderWidth: 1,
+    borderColor: '#c9a227',
+    paddingVertical: 2,
+    alignItems: 'center',
+  },
 });

@@ -29,7 +29,7 @@ export function WaveformDisplay({ samples, width, height, label, status }: Wavef
           <Polyline points={points} fill="none" stroke="#39FF14" strokeWidth={1.6} />
         </Svg>
       </View>
-      <Text style={styles.status}>{status}</Text>
+      <Text style={[styles.status, { fontSize: Math.max(11, height * 0.18) }]}>{status}</Text>
     </View>
   );
 }
