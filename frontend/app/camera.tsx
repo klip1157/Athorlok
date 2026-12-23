@@ -1,5 +1,5 @@
-import React, { useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { ARViewport } from '../src/components/ARViewport';
@@ -13,6 +13,12 @@ export default function CameraScreen() {
   const router = useRouter();
   const { sensorData, spiritBox, formDetected, setFormDetected, deviationMg } = useInvestigation();
   const radar = useRadarSurvey(true, deviationMg, formDetected);
+  const [viewSize, setViewSize] = useState({ width: 280, height: 150 });
+
+  const onViewLayout = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    if (width > 0 && height > 0) setViewSize({ width, height: Math.max(80, height - 36) });
+  };
 
   const handleDetection = useCallback(
     (detected: boolean) => {
@@ -31,18 +37,20 @@ export default function CameraScreen() {
           </InstrumentSlot>
 
           <InstrumentSlot x={23.4} y={21.6} w={55.4} h={44.8} style={styles.cover}>
-            <View style={styles.hudRow}>
-              <Text style={styles.hud}>SLS CAMERA</Text>
-              <Text style={styles.hud}>{radar.heading == null ? 'HDG ---' : `HDG ${Math.round(radar.heading)}°`}</Text>
-              <Text style={styles.hud}>{deviationMg.toFixed(1)} mG</Text>
+            <View style={{ flex: 1 }} onLayout={onViewLayout}>
+              <View style={styles.hudRow}>
+                <Text style={styles.hud}>SLS CAMERA</Text>
+                <Text style={styles.hud}>{radar.heading == null ? 'HDG ---' : `HDG ${Math.round(radar.heading)}°`}</Text>
+                <Text style={styles.hud}>{deviationMg.toFixed(1)} mG</Text>
+              </View>
+              <ARViewport
+                width={viewSize.width}
+                height={viewSize.height}
+                anomalyScore={sensorData.anomalyScore}
+                onDetection={handleDetection}
+              />
+              <Text style={styles.hud}>{formDetected ? 'HUMANOID FORM LOCK' : 'NO FORM IN VIEW'}</Text>
             </View>
-            <ARViewport
-              width={520}
-              height={168}
-              anomalyScore={sensorData.anomalyScore}
-              onDetection={handleDetection}
-            />
-            <Text style={styles.hud}>{formDetected ? 'HUMANOID FORM LOCK' : 'NO FORM IN VIEW'}</Text>
           </InstrumentSlot>
 
           <InstrumentSlot x={80.0} y={22.6} w={15.4} h={41.2} style={styles.cover}>
@@ -79,6 +87,14 @@ export default function CameraScreen() {
             </TouchableOpacity>
           </InstrumentSlot>
         </InstrumentStage>
+        <View style={styles.controlBar}>
+          <TouchableOpacity style={styles.controlButton} onPress={() => router.push('/')}>
+            <Text style={styles.controlText}>BACK TO FIELD MONITOR</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.controlButton} onPress={spiritBox.toggleActive}>
+            <Text style={styles.controlText}>{spiritBox.isActive ? 'STOP BOX' : 'START BOX'}</Text>
+          </TouchableOpacity>
+        </View>
       </SafeAreaView>
     </View>
   );
@@ -98,4 +114,27 @@ const styles = StyleSheet.create({
   button: { borderWidth: 1, borderColor: GREEN, paddingHorizontal: 6, paddingVertical: 3 },
   buttonText: { color: GREEN, fontSize: 8, fontWeight: 'bold' },
   link: { color: '#e8d48a', fontSize: 9, fontWeight: 'bold', marginTop: 8 },
+  controlBar: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: '#120c08',
+    borderTopWidth: 1,
+    borderTopColor: '#8a6230',
+  },
+  controlButton: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: '#c9a227',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1a100a',
+  },
+  controlText: {
+    color: '#e8d48a',
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
 });

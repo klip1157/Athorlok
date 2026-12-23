@@ -237,6 +237,20 @@ export default function InvestigationScreen() {
             </TouchableOpacity>
           </InstrumentSlot>
         </InstrumentStage>
+        <View style={styles.controlBar}>
+          <TouchableOpacity style={styles.controlButton} onPress={() => router.push('/camera')}>
+            <Text style={styles.controlText}>CAMERA</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.controlButton} onPress={spiritBox.toggleActive}>
+            <Text style={styles.controlText}>{spiritBox.isActive ? 'STOP BOX' : 'SCAN'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.controlButton} onPress={handleToggleSession}>
+            <Text style={styles.controlText}>{sessionActive ? 'POWER OFF' : 'POWER ON'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.controlButton} onPress={() => router.push('/history')}>
+            <Text style={styles.controlText}>ARCHIVE</Text>
+          </TouchableOpacity>
+        </View>
       </SafeAreaView>
     </View>
   );
@@ -308,4 +322,28 @@ const styles = StyleSheet.create({
   logLine: { color: GREEN, fontSize: 7, marginTop: 2 },
   powerHit: { marginBottom: 4 },
   linkText: { color: '#e8d48a', fontSize: 8, marginTop: 3, fontWeight: 'bold' },
+  controlBar: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: '#120c08',
+    borderTopWidth: 1,
+    borderTopColor: '#8a6230',
+  },
+  controlButton: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: '#c9a227',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1a100a',
+  },
+  controlText: {
+    color: '#e8d48a',
+    fontSize: 12,
+    fontWeight: 'bold',
+    letterSpacing: 0.6,
+  },
 });
