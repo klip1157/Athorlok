@@ -67,9 +67,9 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   plate: {
-    backgroundColor: COLORS.backgroundMedium,
-    borderWidth: 2,
-    borderColor: COLORS.brass,
+    backgroundColor: '#24160e',
+    borderWidth: 4,
+    borderColor: '#a87432',
     padding: 20,
   },
   kicker: {

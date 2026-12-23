@@ -1,16 +1,7 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Circle, Line, G, Path } from 'react-native-svg';
-import Animated, {
-  useSharedValue,
-  useAnimatedProps,
-  withRepeat,
-  withTiming,
-  Easing,
-} from 'react-native-reanimated';
 import { RadarContact } from '../hooks/useRadarSurvey';
-
-const AnimatedG = Animated.createAnimatedComponent(G);
 
 const GREEN = '#39FF14';
 const GREEN_DIM = 'rgba(57, 255, 20, 0.28)';
@@ -33,24 +24,26 @@ export function GhostRadar({
   signalPercent,
   active,
 }: GhostRadarProps) {
-  const sweep = useSharedValue(0);
-  const radius = size / 2 - 8;
+  const [sweep, setSweep] = useState(0);
+  const radius = Math.max(24, size / 2 - 8);
   const center = size / 2;
   const threshold = 0.6 + ((100 - sensitivity) / 100) * 6;
 
   useEffect(() => {
-    sweep.value = withRepeat(
-      withTiming(360, { duration: active ? 2800 : 5200, easing: Easing.linear }),
-      -1,
-      false
-    );
-  }, [active, sweep]);
-
-  const sweepProps = useAnimatedProps(() => ({
-    transform: `rotate(${sweep.value} ${center} ${center})`,
-  }));
+    const step = active ? 6 : 3;
+    const timer = setInterval(() => {
+      setSweep((value) => (value + step) % 360);
+    }, 40);
+    return () => clearInterval(timer);
+  }, [active]);
 
   const visibleContacts = contacts.filter((contact) => contact.strength >= threshold);
+  const sweepRad = (sweep * Math.PI) / 180;
+  const sweepX = center + Math.sin(sweepRad) * radius;
+  const sweepY = center - Math.cos(sweepRad) * radius;
+  const trailRad = ((sweep - 28) * Math.PI) / 180;
+  const trailX = center + Math.sin(trailRad) * radius;
+  const trailY = center - Math.cos(trailRad) * radius;
 
   return (
     <View style={styles.wrap}>
@@ -88,22 +81,13 @@ export function GhostRadar({
           );
         })}
 
-        <AnimatedG animatedProps={sweepProps}>
+        <G>
           <Path
-            d={`M ${center} ${center} L ${center} ${center - radius} A ${radius} ${radius} 0 0 1 ${
-              center + radius * Math.sin(Math.PI / 5)
-            } ${center - radius * Math.cos(Math.PI / 5)} Z`}
-            fill="rgba(57, 255, 20, 0.16)"
+            d={`M ${center} ${center} L ${trailX} ${trailY} A ${radius} ${radius} 0 0 1 ${sweepX} ${sweepY} Z`}
+            fill="rgba(57, 255, 20, 0.18)"
           />
-          <Line
-            x1={center}
-            y1={center}
-            x2={center}
-            y2={center - radius}
-            stroke={GREEN_GLOW}
-            strokeWidth={2}
-          />
-        </AnimatedG>
+          <Line x1={center} y1={center} x2={sweepX} y2={sweepY} stroke={GREEN_GLOW} strokeWidth={2} />
+        </G>
         <Circle cx={center} cy={center} r={3} fill={GREEN} />
       </Svg>
       <Text style={styles.signal}>
