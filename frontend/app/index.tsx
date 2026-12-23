@@ -1,27 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Dimensions,
-  TouchableOpacity,
-} from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { GhostRadar } from '../src/components/GhostRadar';
 import { WaveformDisplay } from '../src/components/WaveformDisplay';
-import { AlertLamps } from '../src/components/AlertLamps';
-import { FieldStrengthGauge } from '../src/components/FieldStrengthGauge';
+import { InstrumentSlot, InstrumentStage } from '../src/components/InstrumentStage';
 import { useInvestigation } from '../src/context/InvestigationContext';
 import { useRadarSurvey } from '../src/hooks/useRadarSurvey';
 import { useSessionLog } from '../src/hooks/useSessionLog';
-import { getMoonPhase } from '../src/lib/moonPhase';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GREEN = '#39FF14';
-const PANEL = Math.min(SCREEN_WIDTH - 28, 520);
 
 type DetectionMode = 'emf-evp' | 'emf' | 'evp' | 'radar';
 
@@ -33,10 +21,8 @@ export default function InvestigationScreen() {
   const [sensitivity, setSensitivity] = useState(62);
   const [waveSamples, setWaveSamples] = useState<number[]>(() => Array(48).fill(0));
 
-  const { sensorData, spiritBox, formDetected, totalFieldMg, deviationMg, emfAlert, evpAlert } =
-    useInvestigation();
+  const { sensorData, spiritBox, formDetected, deviationMg } = useInvestigation();
   const sessionLog = useSessionLog();
-  const moon = useMemo(() => getMoonPhase(), []);
   const radar = useRadarSurvey(true, deviationMg, formDetected);
 
   useEffect(() => {
@@ -50,10 +36,6 @@ export default function InvestigationScreen() {
   }, [sessionActive]);
 
   useEffect(() => {
-    const sample = spiritBox.isActive
-      ? (spiritBox.micLevel * 2 - 1) * (0.35 + spiritBox.gain / 180)
-      : Math.sin(Date.now() / 180) * 0.04;
-    setWaveSamples((prev) => [...prev.slice(1), sample]);
     const timer = setInterval(() => {
       const next = spiritBox.isActive
         ? (spiritBox.micLevel * 2 - 1) * (0.4 + Math.random() * 0.2)
@@ -61,7 +43,7 @@ export default function InvestigationScreen() {
       setWaveSamples((prev) => [...prev.slice(1), next]);
     }, 90);
     return () => clearInterval(timer);
-  }, [spiritBox.gain, spiritBox.isActive, spiritBox.micLevel]);
+  }, [spiritBox.isActive, spiritBox.micLevel]);
 
   useEffect(() => {
     if (spiritBox.currentPhrase && sessionActive) {
@@ -89,14 +71,15 @@ export default function InvestigationScreen() {
   const emfBars = Math.max(1, Math.min(12, Math.round((deviationMg / 12) * 12) || 1));
   const fieldStatus = deviationMg >= 8 ? 'HIGH' : deviationMg >= 2.5 ? 'ELEVATED' : 'NORMAL';
   const signalPercent = Math.min(100, deviationMg * 8 + (formDetected ? 25 : 0));
-  const showEmf = mode === 'emf-evp' || mode === 'emf' || mode === 'radar';
-  const showEvp = mode === 'emf-evp' || mode === 'evp';
-  const showRadar = mode === 'emf-evp' || mode === 'radar';
   const logLines = (sessionLog.currentSession?.logs ?? [])
     .slice(-4)
     .reverse()
     .map((entry) => {
-      const time = entry.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const time = entry.timestamp.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
       if (entry.type === 'spirit_response') return `${time}  EVP ${entry.data.phrase ?? ''}`.trim();
       if (entry.type === 'detection') return `${time}  Form contact`;
       if (entry.type === 'sensor_anomaly') return `${time}  EMF spike`;
@@ -106,494 +89,223 @@ export default function InvestigationScreen() {
   return (
     <View style={styles.screen}>
       <SafeAreaView style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <View style={styles.chassis}>
-            <View style={styles.headerRow}>
-              <View style={styles.tube} />
-              <View style={styles.emblem}>
-                <Text style={styles.emblemText}>✦</Text>
-              </View>
-              <View style={styles.nameplate}>
-                <Text style={styles.brand}>EMF / EVP DETECTOR</Text>
-                <Text style={styles.subBrand}>PARANORMAL FIELD MONITOR</Text>
-              </View>
-              <View style={styles.emblem}>
-                <Text style={styles.emblemText}>✦</Text>
-              </View>
-              <View style={styles.tube} />
-            </View>
-
-            <AlertLamps
-              emf={emfAlert}
-              evp={evpAlert}
-              form={formDetected}
-              box={spiritBox.isActive}
-            />
-
-            <TouchableOpacity style={styles.cameraFlip} onPress={() => router.push('/camera')}>
-              <Text style={styles.cameraFlipTitle}>SLS CAMERA SCREEN</Text>
-              <Text style={styles.cameraFlipText}>OPEN THE SEPARATE VIEWFINDER</Text>
-            </TouchableOpacity>
-
-            <View style={styles.topRow}>
-              {showEmf && (
-                <View style={[styles.crt, styles.emfPanel]}>
-                  <Text style={styles.panelTitle}>EMF LEVEL</Text>
-                  <View style={styles.barRow}>
-                    {Array.from({ length: 12 }).map((_, index) => (
-                      <View
-                        key={index}
-                        style={[
-                          styles.bar,
-                          {
-                            height: 10 + index * 3,
-                            backgroundColor:
-                              index < emfBars
-                                ? index > 8
-                                  ? '#FF4D4D'
-                                  : index > 5
-                                    ? '#FFAA00'
-                                    : GREEN
-                                : 'rgba(57,255,20,0.12)',
-                          },
-                        ]}
-                      />
-                    ))}
-                  </View>
-                  <Text style={styles.bigReadout}>{deviationMg.toFixed(1)} mG</Text>
-                  <Text style={styles.smallReadout}>FIELD {totalFieldMg.toFixed(0)} mG</Text>
-                  <Text style={styles.statusReadout}>STATUS  {fieldStatus}</Text>
-                  <Text style={styles.spectrumLabel}>SPECTRUM</Text>
-                  <View style={styles.spectrumRow}>
-                    {waveSamples.slice(-16).map((sample, index) => (
-                      <View
-                        key={index}
-                        style={[styles.spectrumBar, { height: 6 + Math.abs(sample) * 28 }]}
-                      />
-                    ))}
-                  </View>
-                </View>
-              )}
-
-              {showEvp && (
-                <View style={[styles.crt, styles.evpPanel]}>
-                  <View style={styles.evpHeader}>
-                    <Text style={styles.panelTitle}>EVP AUDIO</Text>
-                    <Text style={styles.recText}>
-                      {spiritBox.isActive ? `REC ${formatTime(spiritBox.sessionDuration)}` : 'STANDBY'}
-                    </Text>
-                  </View>
-                  <WaveformDisplay
-                    samples={waveSamples}
-                    width={Math.max(120, PANEL - 196)}
-                    height={92}
-                    label=""
-                    status={spiritBox.isActive ? spiritBox.statusText : 'LISTENING OFF'}
-                  />
-                  <View style={styles.evpButtons}>
-                    <TouchableOpacity style={styles.greenButton} onPress={spiritBox.toggleActive}>
-                      <Text style={styles.greenButtonText}>{spiritBox.isActive ? 'STOP' : 'SCAN'}</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.greenButton}
-                      onPress={() => spiritBox.askQuestion(sensorData.anomalyScore)}
-                      disabled={!spiritBox.isActive}
-                    >
-                      <Text style={styles.greenButtonText}>{spiritBox.holding ? 'HOLD' : 'QUERY'}</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
-            </View>
-
-            {showRadar && (
-              <View style={[styles.crt, styles.radarPanel]}>
-                <GhostRadar
-                  size={Math.min(PANEL - 48, 280)}
-                  heading={radar.heading}
-                  contacts={radar.contacts}
-                  sensitivity={sensitivity}
-                  signalPercent={signalPercent}
-                  active={sessionActive || spiritBox.isActive}
+        <InstrumentStage>
+          <InstrumentSlot x={8.2} y={22.6} w={14.2} h={21.6} style={styles.cover}>
+            <Text style={styles.slotLabel}>EMF LEVEL</Text>
+            <View style={styles.barRow}>
+              {Array.from({ length: 12 }).map((_, index) => (
+                <View
+                  key={index}
+                  style={[
+                    styles.bar,
+                    {
+                      height: 8 + index * 2,
+                      backgroundColor:
+                        index < emfBars
+                          ? index > 8
+                            ? '#FF4D4D'
+                            : index > 5
+                              ? '#FFAA00'
+                              : GREEN
+                          : 'rgba(57,255,20,0.12)',
+                    },
+                  ]}
                 />
-              </View>
-            )}
-
-            <View style={styles.modeRow}>
-              <View style={[styles.crt, styles.modePanel]}>
-                <Text style={styles.panelTitle}>DETECTION MODE</Text>
-                {(
-                  [
-                    ['emf-evp', 'EMF + EVP'],
-                    ['emf', 'EMF ONLY'],
-                    ['evp', 'EVP ONLY'],
-                    ['radar', 'GHOST RADAR'],
-                  ] as Array<[DetectionMode, string]>
-                ).map(([value, label]) => (
-                  <TouchableOpacity key={value} style={styles.modeItem} onPress={() => setMode(value)}>
-                    <View style={[styles.modeLamp, mode === value && styles.modeLampOn]} />
-                    <Text style={[styles.modeText, mode === value && styles.modeTextOn]}>{label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <View style={[styles.crt, styles.sensitivityPanel]}>
-                <Text style={styles.panelTitle}>SENSITIVITY</Text>
-                <Text style={styles.sensitivityValue}>{sensitivity}</Text>
-                <View style={styles.sensitivityButtons}>
-                  <TouchableOpacity
-                    style={styles.greenButton}
-                    onPress={() => setSensitivity((value) => Math.max(10, value - 8))}
-                  >
-                    <Text style={styles.greenButtonText}>LOW</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.greenButton}
-                    onPress={() => setSensitivity((value) => Math.min(100, value + 8))}
-                  >
-                    <Text style={styles.greenButtonText}>HIGH</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
+              ))}
             </View>
+            <Text style={styles.bigReadout}>{deviationMg.toFixed(1)} mG</Text>
+            <Text style={styles.smallReadout}>STATUS {fieldStatus}</Text>
+          </InstrumentSlot>
 
-            <View style={styles.bottomRow}>
-              <View style={[styles.crt, styles.analysisPanel]}>
-                <Text style={styles.panelTitle}>EVP ANALYSIS</Text>
-                <Text style={styles.possibleLabel}>POSSIBLE WORD</Text>
-                <Text style={styles.possibleWord}>
-                  {spiritBox.currentPhrase ? `"${spiritBox.currentPhrase}"` : '—'}
-                </Text>
-              </View>
-
-              <View style={[styles.crt, styles.fieldPanel]}>
-                <FieldStrengthGauge value={Math.min(100, deviationMg * 8)} label={fieldStatus} />
-              </View>
+          <InstrumentSlot x={8.2} y={44.6} w={14.2} h={21.6} style={styles.cover}>
+            <Text style={styles.slotLabel}>SPECTRUM</Text>
+            <View style={styles.spectrumRow}>
+              {waveSamples.slice(-14).map((sample, index) => (
+                <View key={index} style={[styles.spectrumBar, { height: 4 + Math.abs(sample) * 22 }]} />
+              ))}
             </View>
+          </InstrumentSlot>
 
-            <View style={styles.bottomRow}>
-              <View style={[styles.crt, styles.logPanel]}>
-                <Text style={styles.panelTitle}>LOG</Text>
-                {(logLines.length ? logLines : ['No session events yet']).map((line) => (
-                  <Text key={line} style={styles.logLine}>
-                    {line}
-                  </Text>
-                ))}
-                <Text style={styles.smallReadout}>
-                  MOON  {moon.name.toUpperCase()}  {moon.illumination}%
-                </Text>
-              </View>
-
-              <View style={[styles.crt, styles.powerPanel]}>
-                <Text style={styles.panelTitle}>POWER</Text>
-                <TouchableOpacity
-                  style={[styles.powerButton, sessionActive && styles.powerButtonOn]}
-                  onPress={handleToggleSession}
-                >
-                  <Ionicons name="power" size={28} color={sessionActive ? '#031203' : GREEN} />
-                </TouchableOpacity>
-                <Text style={styles.smallReadout}>{sessionActive ? formatTime(sessionTime) : 'OFF'}</Text>
-                <TouchableOpacity onPress={() => router.push('/history')}>
-                  <Text style={styles.archiveLink}>ARCHIVE</Text>
-                </TouchableOpacity>
-              </View>
+          <InstrumentSlot x={23.4} y={21.6} w={28.8} h={42.2} style={styles.cover}>
+            <View style={styles.evpHeader}>
+              <Text style={styles.slotLabel}>EVP AUDIO</Text>
+              <Text style={styles.recText}>
+                {spiritBox.isActive ? `REC ${formatTime(spiritBox.sessionDuration)}` : 'STANDBY'}
+              </Text>
             </View>
-          </View>
-        </ScrollView>
+            <WaveformDisplay
+              samples={waveSamples}
+              width={250}
+              height={88}
+              label=""
+              status={spiritBox.isActive ? spiritBox.statusText : 'LISTENING OFF'}
+            />
+            <View style={styles.evpButtons}>
+              <TouchableOpacity style={styles.greenButton} onPress={spiritBox.toggleActive}>
+                <Text style={styles.greenButtonText}>{spiritBox.isActive ? 'STOP' : 'SCAN'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.greenButton}
+                onPress={() => spiritBox.askQuestion(sensorData.anomalyScore)}
+                disabled={!spiritBox.isActive}
+              >
+                <Text style={styles.greenButtonText}>{spiritBox.holding ? 'HOLD' : 'QUERY'}</Text>
+              </TouchableOpacity>
+            </View>
+          </InstrumentSlot>
+
+          <InstrumentSlot x={52.8} y={21.6} w={26.0} h={44.8} style={styles.cover}>
+            <GhostRadar
+              size={168}
+              heading={radar.heading}
+              contacts={radar.contacts}
+              sensitivity={sensitivity}
+              signalPercent={signalPercent}
+              active={sessionActive || spiritBox.isActive}
+              compact
+            />
+          </InstrumentSlot>
+
+          <InstrumentSlot x={80.0} y={22.6} w={15.4} h={19.6} style={styles.cover}>
+            {(
+              [
+                ['emf-evp', 'EMF + EVP'],
+                ['emf', 'EMF ONLY'],
+                ['evp', 'EVP ONLY'],
+                ['radar', 'GHOST RADAR'],
+              ] as Array<[DetectionMode, string]>
+            ).map(([value, label]) => (
+              <TouchableOpacity key={value} style={styles.modeItem} onPress={() => setMode(value)}>
+                <View style={[styles.modeLamp, mode === value && styles.modeLampOn]} />
+                <Text style={[styles.modeText, mode === value && styles.modeTextOn]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </InstrumentSlot>
+
+          <InstrumentSlot x={80.0} y={42.6} w={15.4} h={19.4} style={styles.cover}>
+            <Text style={styles.slotLabel}>SENSITIVITY</Text>
+            <Text style={styles.sensitivityValue}>{sensitivity}</Text>
+            <View style={styles.evpButtons}>
+              <TouchableOpacity
+                style={styles.greenButton}
+                onPress={() => setSensitivity((value) => Math.max(10, value - 8))}
+              >
+                <Text style={styles.greenButtonText}>LOW</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.greenButton}
+                onPress={() => setSensitivity((value) => Math.min(100, value + 8))}
+              >
+                <Text style={styles.greenButtonText}>HIGH</Text>
+              </TouchableOpacity>
+            </View>
+          </InstrumentSlot>
+
+          <InstrumentSlot x={8.4} y={66.4} w={24.4} h={27.2} style={styles.cover}>
+            <Text style={styles.slotLabel}>EVP ANALYSIS</Text>
+            <Text style={styles.smallReadout}>POSSIBLE WORD</Text>
+            <Text style={styles.possibleWord}>
+              {spiritBox.currentPhrase ? `"${spiritBox.currentPhrase}"` : '—'}
+            </Text>
+          </InstrumentSlot>
+
+          <InstrumentSlot x={34.4} y={65.6} w={30.2} h={28.0} style={styles.cover}>
+            <Text style={styles.slotLabel}>FIELD STRENGTH</Text>
+            <Text style={styles.bigReadout}>{deviationMg.toFixed(1)}</Text>
+            <Text style={styles.smallReadout}>{fieldStatus}</Text>
+          </InstrumentSlot>
+
+          <InstrumentSlot x={64.8} y={66.4} w={18.2} h={27.2} style={styles.cover}>
+            <Text style={styles.slotLabel}>LOG</Text>
+            {(logLines.length ? logLines : ['No session events yet']).map((line) => (
+              <Text key={line} style={styles.logLine} numberOfLines={1}>
+                {line}
+              </Text>
+            ))}
+          </InstrumentSlot>
+
+          <InstrumentSlot x={83.4} y={66.4} w={12.4} h={27.2} style={styles.cover}>
+            <TouchableOpacity style={styles.powerHit} onPress={handleToggleSession}>
+              <Text style={styles.slotLabel}>POWER</Text>
+              <Text style={styles.smallReadout}>{sessionActive ? formatTime(sessionTime) : 'OFF'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => router.push('/camera')}>
+              <Text style={styles.linkText}>CAMERA</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => router.push('/history')}>
+              <Text style={styles.linkText}>ARCHIVE</Text>
+            </TouchableOpacity>
+          </InstrumentSlot>
+        </InstrumentStage>
       </SafeAreaView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: '#0b0705',
+  screen: { flex: 1, backgroundColor: '#050302' },
+  safe: { flex: 1 },
+  cover: {
+    backgroundColor: '#020c04',
+    padding: 4,
   },
-  safe: {
-    flex: 1,
-  },
-  content: {
-    padding: 10,
-    alignItems: 'center',
-  },
-  chassis: {
-    width: PANEL,
-    backgroundColor: '#24160e',
-    borderWidth: 4,
-    borderColor: '#a87432',
-    padding: 10,
-    gap: 8,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  tube: {
-    width: 16,
-    height: 46,
-    borderRadius: 8,
-    backgroundColor: '#0d3b16',
-    borderWidth: 1,
-    borderColor: GREEN,
-  },
-  emblem: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#c9a227',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#1a100a',
-  },
-  emblemText: {
-    color: '#e8d48a',
-    fontSize: 12,
-  },
-  nameplate: {
-    flex: 1,
-    borderWidth: 2,
-    borderColor: '#c9a227',
-    backgroundColor: '#1a100a',
-    paddingVertical: 8,
-    alignItems: 'center',
-  },
-  spectrumLabel: {
+  slotLabel: {
     color: GREEN,
     fontSize: 9,
-    letterSpacing: 1,
-    marginTop: 8,
+    fontWeight: 'bold',
+    letterSpacing: 0.8,
+  },
+  barRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 2,
+    height: 34,
+    marginTop: 4,
+  },
+  bar: { width: 6 },
+  bigReadout: {
+    color: GREEN,
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginTop: 2,
+  },
+  smallReadout: {
+    color: 'rgba(57,255,20,0.85)',
+    fontSize: 8,
+    marginTop: 1,
   },
   spectrumRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 2,
-    height: 36,
+    height: 28,
     marginTop: 4,
   },
-  spectrumBar: {
-    width: 5,
-    backgroundColor: GREEN,
-  },
-  brand: {
-    color: '#e8d48a',
-    fontSize: 16,
-    fontWeight: 'bold',
-    letterSpacing: 1.2,
-  },
-  subBrand: {
-    color: '#c9a227',
-    fontSize: 9,
-    letterSpacing: 1.4,
-    marginTop: 2,
-  },
-  topRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  crt: {
-    backgroundColor: '#031203',
-    borderWidth: 2,
-    borderColor: '#8a6230',
-    padding: 8,
-  },
-  emfPanel: {
-    width: 132,
-  },
-  evpPanel: {
-    flex: 1,
-    overflow: 'hidden',
-  },
-  panelTitle: {
-    color: GREEN,
-    fontSize: 10,
-    fontWeight: 'bold',
-    letterSpacing: 1.2,
-    marginBottom: 6,
-  },
-  barRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 3,
-    height: 48,
-  },
-  bar: {
-    width: 7,
-  },
-  bigReadout: {
-    color: GREEN,
-    fontSize: 22,
-    fontWeight: 'bold',
-    marginTop: 6,
-  },
-  smallReadout: {
-    color: 'rgba(57,255,20,0.8)',
-    fontSize: 9,
-    marginTop: 3,
-    letterSpacing: 0.6,
-  },
-  statusReadout: {
-    color: GREEN,
-    fontSize: 11,
-    marginTop: 4,
-    fontWeight: 'bold',
-  },
-  evpHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  recText: {
-    color: '#FF4D4D',
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  evpButtons: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-  },
+  spectrumBar: { width: 5, backgroundColor: GREEN },
+  evpHeader: { flexDirection: 'row', justifyContent: 'space-between' },
+  recText: { color: '#FF4D4D', fontSize: 8, fontWeight: 'bold' },
+  evpButtons: { flexDirection: 'row', gap: 6, marginTop: 4 },
   greenButton: {
     borderWidth: 1,
     borderColor: GREEN,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    paddingVertical: 3,
+    paddingHorizontal: 6,
   },
-  greenButtonText: {
-    color: GREEN,
-    fontSize: 10,
-    fontWeight: 'bold',
-    letterSpacing: 1,
-  },
-  radarPanel: {
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  modeRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  modePanel: {
-    flex: 1,
-  },
-  sensitivityPanel: {
-    width: 132,
-    alignItems: 'center',
-  },
-  modeItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 6,
-  },
+  greenButtonText: { color: GREEN, fontSize: 8, fontWeight: 'bold' },
+  modeItem: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
   modeLamp: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: GREEN,
   },
-  modeLampOn: {
-    backgroundColor: GREEN,
-  },
-  modeText: {
-    color: 'rgba(57,255,20,0.55)',
-    fontSize: 11,
-  },
-  modeTextOn: {
-    color: GREEN,
-    fontWeight: 'bold',
-  },
-  sensitivityValue: {
-    color: GREEN,
-    fontSize: 28,
-    fontWeight: 'bold',
-    marginVertical: 8,
-  },
-  sensitivityButtons: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  cameraFlip: {
-    borderWidth: 2,
-    borderColor: '#c9a227',
-    backgroundColor: '#1a100a',
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    alignItems: 'center',
-  },
-  cameraFlipTitle: {
-    color: '#e8d48a',
-    fontSize: 12,
-    fontWeight: 'bold',
-    letterSpacing: 1.2,
-  },
-  cameraFlipText: {
-    color: '#39FF14',
-    fontSize: 10,
-    marginTop: 4,
-    letterSpacing: 0.6,
-  },
-  bottomRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  analysisPanel: {
-    flex: 1,
-  },
-  fieldPanel: {
-    width: 150,
-  },
-  possibleLabel: {
-    color: 'rgba(57,255,20,0.7)',
-    fontSize: 9,
-    letterSpacing: 1,
-  },
-  possibleWord: {
-    color: GREEN,
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginTop: 6,
-  },
-  meterTrack: {
-    height: 12,
-    backgroundColor: 'rgba(57,255,20,0.12)',
-    marginTop: 8,
-  },
-  meterFill: {
-    height: 12,
-    backgroundColor: GREEN,
-  },
-  logPanel: {
-    flex: 1,
-  },
-  logLine: {
-    color: GREEN,
-    fontSize: 10,
-    marginBottom: 3,
-  },
-  powerPanel: {
-    width: 110,
-    alignItems: 'center',
-  },
-  powerButton: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    borderWidth: 2,
-    borderColor: GREEN,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 6,
-  },
-  powerButtonOn: {
-    backgroundColor: GREEN,
-  },
-  archiveLink: {
-    color: '#e8d48a',
-    fontSize: 10,
-    marginTop: 6,
-    letterSpacing: 1,
-  },
+  modeLampOn: { backgroundColor: GREEN },
+  modeText: { color: 'rgba(57,255,20,0.55)', fontSize: 8 },
+  modeTextOn: { color: GREEN, fontWeight: 'bold' },
+  sensitivityValue: { color: GREEN, fontSize: 16, fontWeight: 'bold', marginTop: 2 },
+  possibleWord: { color: GREEN, fontSize: 14, fontWeight: 'bold', marginTop: 4 },
+  logLine: { color: GREEN, fontSize: 7, marginTop: 2 },
+  powerHit: { marginBottom: 4 },
+  linkText: { color: '#e8d48a', fontSize: 8, marginTop: 3, fontWeight: 'bold' },
 });

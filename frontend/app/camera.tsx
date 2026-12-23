@@ -1,20 +1,17 @@
 import React, { useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Dimensions, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { ARViewport } from '../src/components/ARViewport';
-import { AlertLamps } from '../src/components/AlertLamps';
+import { InstrumentSlot, InstrumentStage } from '../src/components/InstrumentStage';
 import { useInvestigation } from '../src/context/InvestigationContext';
 import { useRadarSurvey } from '../src/hooks/useRadarSurvey';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const GREEN = '#39FF14';
-const PANEL = Math.min(SCREEN_WIDTH - 24, 520);
 
 export default function CameraScreen() {
   const router = useRouter();
-  const { sensorData, spiritBox, formDetected, setFormDetected, deviationMg, emfAlert, evpAlert } =
-    useInvestigation();
+  const { sensorData, spiritBox, formDetected, setFormDetected, deviationMg } = useInvestigation();
   const radar = useRadarSurvey(true, deviationMg, formDetected);
 
   const handleDetection = useCallback(
@@ -27,207 +24,78 @@ export default function CameraScreen() {
   return (
     <View style={styles.screen}>
       <SafeAreaView style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <View style={styles.chassis}>
-            <View style={styles.headerRow}>
-              <View style={styles.tube} />
-              <View style={styles.nameplate}>
-                <Text style={styles.brand}>SLS OPTICS</Text>
-                <Text style={styles.subBrand}>HUMANOID FORM VIEWFINDER</Text>
-              </View>
-              <View style={styles.tube} />
-            </View>
+        <InstrumentStage>
+          <InstrumentSlot x={8.2} y={22.6} w={14.2} h={43.6} style={styles.cover}>
+            <Text style={styles.hud}>SLS</Text>
+            <Text style={styles.hud}>{deviationMg.toFixed(1)} mG</Text>
+          </InstrumentSlot>
 
-            <AlertLamps
-              emf={emfAlert}
-              evp={evpAlert}
-              form={formDetected}
-              box={spiritBox.isActive}
+          <InstrumentSlot x={23.4} y={21.6} w={55.4} h={44.8} style={styles.cover}>
+            <View style={styles.hudRow}>
+              <Text style={styles.hud}>SLS CAMERA</Text>
+              <Text style={styles.hud}>{radar.heading == null ? 'HDG ---' : `HDG ${Math.round(radar.heading)}°`}</Text>
+              <Text style={styles.hud}>{deviationMg.toFixed(1)} mG</Text>
+            </View>
+            <ARViewport
+              width={520}
+              height={168}
+              anomalyScore={sensorData.anomalyScore}
+              onDetection={handleDetection}
             />
+            <Text style={styles.hud}>{formDetected ? 'HUMANOID FORM LOCK' : 'NO FORM IN VIEW'}</Text>
+          </InstrumentSlot>
 
-            <View style={styles.viewportFrame}>
-              <View style={styles.hudTop}>
-                <Text style={styles.hudText}>NIGHT VISION</Text>
-                <Text style={styles.hudText}>
-                  {radar.heading == null ? 'HDG ---' : `HDG ${Math.round(radar.heading)}°`}
-                </Text>
-                <Text style={styles.hudText}>{deviationMg.toFixed(1)} mG</Text>
-              </View>
-              <ARViewport
-                width={PANEL - 34}
-                height={Math.min(SCREEN_HEIGHT * 0.52, 420)}
-                anomalyScore={sensorData.anomalyScore}
-                onDetection={handleDetection}
-              />
-              <View style={styles.hudBottom}>
-                <Text style={styles.hudText}>
-                  {formDetected ? 'HUMANOID FORM LOCK' : 'NO FORM IN VIEW'}
-                </Text>
-                <Text style={styles.hudText}>
-                  {spiritBox.isActive ? `${spiritBox.channelMhz.toFixed(1)} MHz` : 'BOX IDLE'}
-                </Text>
-              </View>
+          <InstrumentSlot x={80.0} y={22.6} w={15.4} h={41.2} style={styles.cover}>
+            <Text style={styles.hud}>{formDetected ? 'FORM LOCK' : 'NO FORM'}</Text>
+          </InstrumentSlot>
+
+          <InstrumentSlot x={8.4} y={66.4} w={24.4} h={27.2} style={styles.cover}>
+            <Text style={styles.hud}>SPIRIT BOX</Text>
+            <Text style={styles.word}>{spiritBox.currentPhrase ? `"${spiritBox.currentPhrase}"` : 'NO WORD HEARD'}</Text>
+            <View style={styles.row}>
+              <TouchableOpacity style={styles.button} onPress={spiritBox.toggleActive}>
+                <Text style={styles.buttonText}>{spiritBox.isActive ? 'STOP' : 'START'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.button}
+                onPress={() => spiritBox.askQuestion(sensorData.anomalyScore)}
+                disabled={!spiritBox.isActive}
+              >
+                <Text style={styles.buttonText}>{spiritBox.holding ? 'HOLD' : 'QUERY'}</Text>
+              </TouchableOpacity>
             </View>
+          </InstrumentSlot>
 
-            <View style={styles.spiritPanel}>
-              <Text style={styles.panelTitle}>SPIRIT BOX</Text>
-              <Text style={styles.spiritStatus}>
-                {spiritBox.isActive ? spiritBox.statusText : 'STANDBY'}
-              </Text>
-              <Text style={styles.spiritWord}>
-                {spiritBox.currentPhrase ? `"${spiritBox.currentPhrase}"` : 'NO WORD HEARD'}
-              </Text>
-              <View style={styles.buttonRow}>
-                <TouchableOpacity style={styles.greenButton} onPress={spiritBox.toggleActive}>
-                  <Text style={styles.greenButtonText}>{spiritBox.isActive ? 'STOP BOX' : 'START BOX'}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.greenButton}
-                  onPress={() => spiritBox.askQuestion(sensorData.anomalyScore)}
-                  disabled={!spiritBox.isActive}
-                >
-                  <Text style={styles.greenButtonText}>{spiritBox.holding ? 'HOLD' : 'QUERY'}</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
+          <InstrumentSlot x={34.4} y={65.6} w={30.2} h={28.0} style={styles.cover}>
+            <Text style={styles.hud}>FIELD {deviationMg.toFixed(1)} mG</Text>
+          </InstrumentSlot>
 
-            <TouchableOpacity style={styles.flipButton} onPress={() => router.push('/')}>
-              <Text style={styles.flipText}>FLIP TO FIELD MONITOR</Text>
+          <InstrumentSlot x={64.8} y={66.4} w={31.0} h={27.2} style={styles.cover}>
+            <Text style={styles.hud}>
+              {spiritBox.isActive ? `${spiritBox.channelMhz.toFixed(1)} MHz  ${spiritBox.statusText}` : 'BOX IDLE'}
+            </Text>
+            <TouchableOpacity onPress={() => router.push('/')}>
+              <Text style={styles.link}>BACK TO FIELD MONITOR</Text>
             </TouchableOpacity>
-          </View>
-        </ScrollView>
+          </InstrumentSlot>
+        </InstrumentStage>
       </SafeAreaView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: '#120c08',
+  screen: { flex: 1, backgroundColor: '#050302' },
+  safe: { flex: 1 },
+  cover: {
+    backgroundColor: '#020c04',
+    padding: 4,
   },
-  safe: {
-    flex: 1,
-  },
-  content: {
-    padding: 10,
-    alignItems: 'center',
-  },
-  chassis: {
-    width: PANEL,
-    backgroundColor: '#24160e',
-    borderWidth: 4,
-    borderColor: '#a87432',
-    padding: 10,
-    gap: 8,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  tube: {
-    width: 18,
-    height: 42,
-    borderRadius: 8,
-    backgroundColor: '#0d3b16',
-    borderWidth: 1,
-    borderColor: GREEN,
-  },
-  nameplate: {
-    flex: 1,
-    borderWidth: 2,
-    borderColor: '#c9a227',
-    backgroundColor: '#1a100a',
-    paddingVertical: 8,
-    alignItems: 'center',
-  },
-  brand: {
-    color: '#e8d48a',
-    fontSize: 16,
-    fontWeight: 'bold',
-    letterSpacing: 1.2,
-  },
-  subBrand: {
-    color: '#c9a227',
-    fontSize: 9,
-    letterSpacing: 1.4,
-    marginTop: 2,
-  },
-  viewportFrame: {
-    backgroundColor: '#031203',
-    borderWidth: 1,
-    borderColor: 'rgba(57,255,20,0.55)',
-    padding: 6,
-    overflow: 'hidden',
-  },
-  hudTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  hudBottom: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  hudText: {
-    color: GREEN,
-    fontSize: 10,
-    letterSpacing: 0.8,
-    fontWeight: 'bold',
-  },
-  spiritPanel: {
-    backgroundColor: '#031203',
-    borderWidth: 1,
-    borderColor: 'rgba(57,255,20,0.45)',
-    padding: 10,
-  },
-  panelTitle: {
-    color: GREEN,
-    fontSize: 10,
-    fontWeight: 'bold',
-    letterSpacing: 1.2,
-  },
-  spiritStatus: {
-    color: GREEN,
-    fontSize: 12,
-    marginTop: 6,
-  },
-  spiritWord: {
-    color: '#7CFF6B',
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginTop: 4,
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 10,
-  },
-  greenButton: {
-    borderWidth: 1,
-    borderColor: GREEN,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-  },
-  greenButtonText: {
-    color: GREEN,
-    fontSize: 11,
-    fontWeight: 'bold',
-    letterSpacing: 1,
-  },
-  flipButton: {
-    borderWidth: 2,
-    borderColor: '#c9a227',
-    backgroundColor: '#1a100a',
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  flipText: {
-    color: '#e8d48a',
-    fontSize: 12,
-    fontWeight: 'bold',
-    letterSpacing: 1.2,
-  },
+  hudRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+  hud: { color: GREEN, fontSize: 9, fontWeight: 'bold' },
+  word: { color: GREEN, fontSize: 11, fontWeight: 'bold', marginTop: 4 },
+  row: { flexDirection: 'row', gap: 6, marginTop: 6 },
+  button: { borderWidth: 1, borderColor: GREEN, paddingHorizontal: 6, paddingVertical: 3 },
+  buttonText: { color: GREEN, fontSize: 8, fontWeight: 'bold' },
+  link: { color: '#e8d48a', fontSize: 9, fontWeight: 'bold', marginTop: 8 },
 });
