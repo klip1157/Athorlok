@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../src/constants/theme';
 import { BrassFrame } from '../src/components/BrassFrame';
+import { InstrumentStage } from '../src/components/InstrumentStage';
 import { useSessionLog, Session } from '../src/hooks/useSessionLog';
 
 export default function SessionHistoryScreen() {
@@ -93,6 +94,11 @@ export default function SessionHistoryScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
+      <View style={styles.panelBackdrop} pointerEvents="none">
+        <InstrumentStage>
+          <View style={styles.archiveMask} />
+        </InstrumentStage>
+      </View>
       {/* Header */}
       <BrassFrame style={styles.headerFrame}>
         <View style={styles.headerContent}>
@@ -266,7 +272,18 @@ export default function SessionHistoryScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.backgroundDark,
+    backgroundColor: '#050302',
+  },
+  panelBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  archiveMask: {
+    position: 'absolute',
+    left: '7%',
+    top: '21%',
+    width: '89%',
+    height: '74%',
+    backgroundColor: '#020c04',
   },
   headerFrame: {
     margin: 8,

@@ -14,6 +14,7 @@ interface GhostRadarProps {
   sensitivity: number;
   signalPercent: number;
   active: boolean;
+  compact?: boolean;
 }
 
 export function GhostRadar({
@@ -23,6 +24,7 @@ export function GhostRadar({
   sensitivity,
   signalPercent,
   active,
+  compact = false,
 }: GhostRadarProps) {
   const [sweep, setSweep] = useState(0);
   const radius = Math.max(24, size / 2 - 8);
@@ -47,7 +49,7 @@ export function GhostRadar({
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.title}>GHOST RADAR</Text>
+      {!compact && <Text style={styles.title}>GHOST RADAR</Text>}
       <Svg width={size} height={size}>
         <Circle cx={center} cy={center} r={radius} fill="#031203" stroke={GREEN} strokeWidth={1.5} />
         {[0.25, 0.5, 0.75, 1].map((ring) => (
@@ -90,14 +92,23 @@ export function GhostRadar({
         </G>
         <Circle cx={center} cy={center} r={3} fill={GREEN} />
       </Svg>
-      <Text style={styles.signal}>
-        {heading == null ? 'NO HEADING' : `HDG ${Math.round(heading)}°`}  ·  SIGNAL {Math.round(signalPercent)}%
-      </Text>
-      <Text style={styles.hint}>
-        {visibleContacts.length === 0
-          ? 'NO CONTACTS IN THE CURRENT SWEEP'
-          : `${visibleContacts.length} MEASURED CONTACT${visibleContacts.length === 1 ? '' : 'S'}`}
-      </Text>
+      {!compact && (
+        <>
+          <Text style={styles.signal}>
+            {heading == null ? 'NO HEADING' : `HDG ${Math.round(heading)}°`}  ·  SIGNAL {Math.round(signalPercent)}%
+          </Text>
+          <Text style={styles.hint}>
+            {visibleContacts.length === 0
+              ? 'NO CONTACTS IN THE CURRENT SWEEP'
+              : `${visibleContacts.length} MEASURED CONTACT${visibleContacts.length === 1 ? '' : 'S'}`}
+          </Text>
+        </>
+      )}
+      {compact && (
+        <Text style={styles.compactSignal}>
+          {heading == null ? 'NO HDG' : `${Math.round(heading)}°`}  {Math.round(signalPercent)}%
+        </Text>
+      )}
     </View>
   );
 }
@@ -124,5 +135,11 @@ const styles = StyleSheet.create({
     fontSize: 9,
     letterSpacing: 0.8,
     marginTop: 3,
+  },
+  compactSignal: {
+    color: GREEN,
+    fontSize: 9,
+    marginTop: 2,
+    letterSpacing: 0.6,
   },
 });
