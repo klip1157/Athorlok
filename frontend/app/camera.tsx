@@ -115,9 +115,9 @@ const styles = StyleSheet.create({
   },
   chassis: {
     width: PANEL,
-    backgroundColor: '#2a1a10',
-    borderWidth: 3,
-    borderColor: '#8a6230',
+    backgroundColor: '#24160e',
+    borderWidth: 4,
+    borderColor: '#a87432',
     padding: 10,
     gap: 8,
   },

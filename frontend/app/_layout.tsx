@@ -5,6 +5,7 @@ import { View, StyleSheet } from 'react-native';
 import { COLORS } from '../src/constants/theme';
 import { StartupDisclaimer } from '../src/components/StartupDisclaimer';
 import { InvestigationProvider } from '../src/context/InvestigationContext';
+import { ScreenErrorBoundary } from '../src/components/ScreenErrorBoundary';
 
 export default function RootLayout() {
   const [accepted, setAccepted] = useState(false);
@@ -13,15 +14,17 @@ export default function RootLayout() {
     <View style={styles.container}>
       <StatusBar style="light" />
       {accepted ? (
-        <InvestigationProvider>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: COLORS.backgroundDark },
-              animation: 'fade',
-            }}
-          />
-        </InvestigationProvider>
+        <ScreenErrorBoundary>
+          <InvestigationProvider>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: COLORS.backgroundDark },
+                animation: 'fade',
+              }}
+            />
+          </InvestigationProvider>
+        </ScreenErrorBoundary>
       ) : (
         <StartupDisclaimer onAccept={() => setAccepted(true)} />
       )}

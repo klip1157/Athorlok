@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { GhostRadar } from '../src/components/GhostRadar';
 import { WaveformDisplay } from '../src/components/WaveformDisplay';
 import { AlertLamps } from '../src/components/AlertLamps';
+import { FieldStrengthGauge } from '../src/components/FieldStrengthGauge';
 import { useInvestigation } from '../src/context/InvestigationContext';
 import { useRadarSurvey } from '../src/hooks/useRadarSurvey';
 import { useSessionLog } from '../src/hooks/useSessionLog';
@@ -109,9 +110,15 @@ export default function InvestigationScreen() {
           <View style={styles.chassis}>
             <View style={styles.headerRow}>
               <View style={styles.tube} />
+              <View style={styles.emblem}>
+                <Text style={styles.emblemText}>✦</Text>
+              </View>
               <View style={styles.nameplate}>
                 <Text style={styles.brand}>EMF / EVP DETECTOR</Text>
                 <Text style={styles.subBrand}>PARANORMAL FIELD MONITOR</Text>
+              </View>
+              <View style={styles.emblem}>
+                <Text style={styles.emblemText}>✦</Text>
               </View>
               <View style={styles.tube} />
             </View>
@@ -156,6 +163,15 @@ export default function InvestigationScreen() {
                   <Text style={styles.bigReadout}>{deviationMg.toFixed(1)} mG</Text>
                   <Text style={styles.smallReadout}>FIELD {totalFieldMg.toFixed(0)} mG</Text>
                   <Text style={styles.statusReadout}>STATUS  {fieldStatus}</Text>
+                  <Text style={styles.spectrumLabel}>SPECTRUM</Text>
+                  <View style={styles.spectrumRow}>
+                    {waveSamples.slice(-16).map((sample, index) => (
+                      <View
+                        key={index}
+                        style={[styles.spectrumBar, { height: 6 + Math.abs(sample) * 28 }]}
+                      />
+                    ))}
+                  </View>
                 </View>
               )}
 
@@ -169,7 +185,7 @@ export default function InvestigationScreen() {
                   </View>
                   <WaveformDisplay
                     samples={waveSamples}
-                    width={PANEL - 168}
+                    width={Math.max(120, PANEL - 196)}
                     height={92}
                     label=""
                     status={spiritBox.isActive ? spiritBox.statusText : 'LISTENING OFF'}
@@ -251,11 +267,7 @@ export default function InvestigationScreen() {
               </View>
 
               <View style={[styles.crt, styles.fieldPanel]}>
-                <Text style={styles.panelTitle}>FIELD STRENGTH</Text>
-                <View style={styles.meterTrack}>
-                  <View style={[styles.meterFill, { width: `${Math.min(100, deviationMg * 8)}%` }]} />
-                </View>
-                <Text style={styles.statusReadout}>{fieldStatus}</Text>
+                <FieldStrengthGauge value={Math.min(100, deviationMg * 8)} label={fieldStatus} />
               </View>
             </View>
 
@@ -296,7 +308,7 @@ export default function InvestigationScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#120c08',
+    backgroundColor: '#0b0705',
   },
   safe: {
     flex: 1,
@@ -307,9 +319,9 @@ const styles = StyleSheet.create({
   },
   chassis: {
     width: PANEL,
-    backgroundColor: '#2a1a10',
-    borderWidth: 3,
-    borderColor: '#8a6230',
+    backgroundColor: '#24160e',
+    borderWidth: 4,
+    borderColor: '#a87432',
     padding: 10,
     gap: 8,
   },
@@ -319,12 +331,26 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   tube: {
-    width: 18,
-    height: 42,
+    width: 16,
+    height: 46,
     borderRadius: 8,
     backgroundColor: '#0d3b16',
     borderWidth: 1,
     borderColor: GREEN,
+  },
+  emblem: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#c9a227',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1a100a',
+  },
+  emblemText: {
+    color: '#e8d48a',
+    fontSize: 12,
   },
   nameplate: {
     flex: 1,
@@ -333,6 +359,23 @@ const styles = StyleSheet.create({
     backgroundColor: '#1a100a',
     paddingVertical: 8,
     alignItems: 'center',
+  },
+  spectrumLabel: {
+    color: GREEN,
+    fontSize: 9,
+    letterSpacing: 1,
+    marginTop: 8,
+  },
+  spectrumRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 2,
+    height: 36,
+    marginTop: 4,
+  },
+  spectrumBar: {
+    width: 5,
+    backgroundColor: GREEN,
   },
   brand: {
     color: '#e8d48a',
@@ -352,8 +395,8 @@ const styles = StyleSheet.create({
   },
   crt: {
     backgroundColor: '#031203',
-    borderWidth: 1,
-    borderColor: 'rgba(57,255,20,0.45)',
+    borderWidth: 2,
+    borderColor: '#8a6230',
     padding: 8,
   },
   emfPanel: {
@@ -361,6 +404,7 @@ const styles = StyleSheet.create({
   },
   evpPanel: {
     flex: 1,
+    overflow: 'hidden',
   },
   panelTitle: {
     color: GREEN,
